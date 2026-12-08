@@ -6,7 +6,9 @@ from __future__ import annotations
 import copy
 import logging
 import time
-from datetime import timedelta
+from collections.abc import Callable
+from datetime import datetime, timedelta
+from typing import Any, TypedDict
 
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
@@ -35,7 +37,17 @@ STORAGE_VERSION = 1
 MIN_REPLACEMENT_SIGHTINGS = 3
 
 
-def _store_for(hass: HomeAssistant, entry_id: str) -> Store:
+class UnknownIdRecord(TypedDict):
+    """Aufzeichnung einer empfangenen, nicht konfigurierten LaCrosse-ID."""
+
+    first_seen: float
+    last_seen: float
+    count: int
+    temperature: float | None
+    humidity: int | None
+
+
+def _store_for(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
     """Store des transienten Laufzeit-States eines Eintrags."""
     return Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}")
 
@@ -62,7 +74,8 @@ def async_get_loaded_coordinator(
     entry = hass.config_entries.async_get_entry(entry_id)
     if entry is None or entry.state is not ConfigEntryState.LOADED:
         return None
-    return entry.runtime_data
+    coordinator: JeeLinkCoordinator = entry.runtime_data
+    return coordinator
 
 
 class SensorState:
@@ -99,15 +112,15 @@ class JeeLinkCoordinator:
         # Daraus werden Batteriewechsel-Kandidaten abgeleitet: eine ID gilt nur als
         # Kandidat, wenn sie NACH dem Offline-Gehen eines Sensors auftauchte,
         # MEHRFACH empfangen wurde (kein Einschalt-/Rauschburst) und noch aktiv ist.
-        self.unknown_ids: dict[int, dict] = {}
+        self.unknown_ids: dict[int, UnknownIdRecord] = {}
         self._dirty = False                       # ungespeicherte State-Änderungen
         self._reader: JeeLinkSerialReader | None = None
         # Verbindung zum Stick. Ohne Verbindung sind ALLE Entities sofort
         # unavailable, nicht erst nach Ablauf der Offline-Schwelle.
         self.connected: bool = False
-        self._listeners: dict[str, list[callable]] = {}
+        self._listeners: dict[str, list[Callable[[], None]]] = {}
         self._store = _store_for(hass, entry.entry_id)
-        self._unsub_interval: callable | None = None
+        self._unsub_interval: Callable[[], None] | None = None
 
     # --- Start / Stop -------------------------------------------------------
 
@@ -233,7 +246,7 @@ class JeeLinkCoordinator:
         self._dirty = True
 
     @callback
-    def _data_to_store(self) -> dict:
+    def _data_to_store(self) -> dict[str, Any]:
         """Snapshot des transienten States für den Store."""
         return {
             "last_seen": {slug: s.last_seen for slug, s in self.sensors.items()},
@@ -242,15 +255,20 @@ class JeeLinkCoordinator:
         }
 
     @staticmethod
-    def _load_unknown_ids(raw) -> dict[int, dict]:
+    def _load_unknown_ids(raw: object) -> dict[int, UnknownIdRecord]:
         """unknown_ids aus dem Store laden – abwärtskompatibel.
 
         Akzeptiert das aktuelle Format
         {id: {first_seen,last_seen,count,temperature,humidity}}, das ältere ohne
         ``humidity``, das frühere {id: first_seen} und das ursprüngliche [id, ...].
         """
-        def _rec(first_seen=0.0, last_seen=0.0, count=0,
-                 temperature=None, humidity=None) -> dict:
+        def _rec(
+            first_seen: Any = 0.0,
+            last_seen: Any = 0.0,
+            count: Any = 0,
+            temperature: float | None = None,
+            humidity: int | None = None,
+        ) -> UnknownIdRecord:
             return {
                 "first_seen": float(first_seen),
                 "last_seen": float(last_seen),
@@ -260,7 +278,7 @@ class JeeLinkCoordinator:
             }
 
         if isinstance(raw, dict):
-            out: dict[int, dict] = {}
+            out: dict[int, UnknownIdRecord] = {}
             for k, v in raw.items():
                 if isinstance(v, dict):
                     out[int(k)] = _rec(
@@ -276,14 +294,14 @@ class JeeLinkCoordinator:
 
     # --- Listener-Registrierung --------------------------------------------
 
-    def register_listener(self, slug: str, callback: callable) -> None:
-        self._listeners.setdefault(slug, []).append(callback)
+    def register_listener(self, slug: str, listener: Callable[[], None]) -> None:
+        self._listeners.setdefault(slug, []).append(listener)
 
-    def unregister_listener(self, slug: str, callback: callable) -> None:
+    def unregister_listener(self, slug: str, listener: Callable[[], None]) -> None:
         # Fix ggü. v2: _listeners-Werte sind Listen -> list.remove(), nicht .discard()
         listeners = self._listeners.get(slug)
-        if listeners and callback in listeners:
-            listeners.remove(callback)
+        if listeners and listener in listeners:
+            listeners.remove(listener)
 
     # --- Hilfsfunktionen ----------------------------------------------------
 
@@ -358,11 +376,13 @@ class JeeLinkCoordinator:
 
     def candidate_label(self, uid: int) -> str:
         """Label eines Kandidaten inkl. letzter Messwerte (zur Unterscheidung mehrerer)."""
-        return self._unknown_label(uid, self.unknown_ids.get(uid) or {})
+        return self._unknown_label(uid, self.unknown_ids.get(uid))
 
     @staticmethod
-    def _unknown_label(uid: int, rec: dict) -> str:
+    def _unknown_label(uid: int, rec: UnknownIdRecord | None) -> str:
         """ID mit den zuletzt empfangenen Messwerten als Anzeige-/Auswahlhilfe."""
+        if rec is None:
+            return f"{uid}"
         parts: list[str] = []
         temp = rec.get("temperature")
         if temp is not None:
@@ -399,7 +419,7 @@ class JeeLinkCoordinator:
             await self._store.async_save(self._data_to_store())
             self._dirty = False
 
-    async def _async_check_offline_sensors(self, _now=None) -> None:
+    async def _async_check_offline_sensors(self, _now: datetime | None = None) -> None:
         await self._async_flush_store()
 
         offline = self._offline_sensors()

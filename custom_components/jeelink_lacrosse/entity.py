@@ -7,9 +7,10 @@ Plattform-Entity (SensorEntity / BinarySensorEntity) kombiniert.
 from __future__ import annotations
 
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity import Entity
 
 from .const import DOMAIN
-from .coordinator import JeeLinkCoordinator
+from .coordinator import JeeLinkConfigEntry, JeeLinkCoordinator
 
 
 def device_identifier(entry_id: str, slug: str) -> tuple[str, str]:
@@ -18,13 +19,13 @@ def device_identifier(entry_id: str, slug: str) -> tuple[str, str]:
     return (DOMAIN, f"{entry_id}_{slug}")
 
 
-class JeeLinkEntity:
-    """Mixin: Geräte-Info, Verfügbarkeit und Listener-An-/Abmeldung."""
+class JeeLinkEntity(Entity):
+    """Basis: Geräte-Info, Verfügbarkeit und Listener-An-/Abmeldung."""
 
     _attr_has_entity_name = True
 
     def __init__(
-        self, coordinator: JeeLinkCoordinator, entry, slug: str
+        self, coordinator: JeeLinkCoordinator, entry: JeeLinkConfigEntry, slug: str
     ) -> None:
         self._coordinator = coordinator
         self._slug = slug

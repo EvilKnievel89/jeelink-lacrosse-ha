@@ -15,9 +15,14 @@ KEIN ``__init__``, das es selbst setzt (das ist inzwischen nicht mehr erlaubt).
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import voluptuous as vol
+try:
+    # Neuere HA-Versionen nutzen probatio (API-kompatibler voluptuous-Nachfolger)
+    # und typisieren data_schema darauf; ältere bringen nur voluptuous mit.
+    import probatio as vol
+except ImportError:  # pragma: no cover - nur ältere HA-Versionen
+    import voluptuous as vol  # type: ignore[no-redef]
 
 from homeassistant.config_entries import OptionsFlow
 from homeassistant.helpers import selector
@@ -30,6 +35,9 @@ from .const import (
     DEFAULT_OFFLINE_THRESHOLD_MINUTES,
 )
 from .coordinator import async_get_loaded_coordinator
+
+if TYPE_CHECKING:
+    from homeassistant.config_entries import ConfigFlowResult
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -46,7 +54,7 @@ class JeeLinkOptionsFlow(OptionsFlow):
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
+    ) -> ConfigFlowResult:
         menu = ["add_sensor"]
         if self._sensors():
             menu += ["edit_sensor", "remove_sensor"]
@@ -57,7 +65,7 @@ class JeeLinkOptionsFlow(OptionsFlow):
 
     async def async_step_add_sensor(
         self, user_input: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
+    ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
             lacrosse_id = sc.parse_id(user_input[CONF_LACROSSE_ID])
@@ -92,7 +100,7 @@ class JeeLinkOptionsFlow(OptionsFlow):
 
     async def async_step_edit_sensor(
         self, user_input: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
+    ) -> ConfigFlowResult:
         if not self._sensors():
             return await self.async_step_init()
         if user_input is not None:
@@ -105,10 +113,10 @@ class JeeLinkOptionsFlow(OptionsFlow):
 
     async def async_step_edit_details(
         self, user_input: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
+    ) -> ConfigFlowResult:
         slug = self._edit_slug
         sensors = self._sensors()
-        if slug not in sensors:
+        if slug is None or slug not in sensors:
             return await self.async_step_init()
 
         errors: dict[str, str] = {}
@@ -148,7 +156,7 @@ class JeeLinkOptionsFlow(OptionsFlow):
 
     async def async_step_remove_sensor(
         self, user_input: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
+    ) -> ConfigFlowResult:
         if not self._sensors():
             return await self.async_step_init()
         if user_input is not None:
@@ -165,7 +173,7 @@ class JeeLinkOptionsFlow(OptionsFlow):
 
     async def async_step_settings(
         self, user_input: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
+    ) -> ConfigFlowResult:
         """Offline-Schwelle (Minuten) je Eintrag festlegen.
 
         Schreibt nur den Schwellen-Schlüssel und lässt das Sensor-Mapping
@@ -201,10 +209,13 @@ class JeeLinkOptionsFlow(OptionsFlow):
 
     # --- Hilfen -------------------------------------------------------------
 
-    def _sensors(self) -> dict:
-        return self.config_entry.options.get(CONF_SENSORS, {})
+    def _sensors(self) -> sc.SensorsConfig:
+        sensors: sc.SensorsConfig = self.config_entry.options.get(CONF_SENSORS, {})
+        return sensors
 
-    def _id_select_field(self, default: int | None = None):
+    def _id_select_field(
+        self, default: int | None = None
+    ) -> tuple[vol.Required, selector.SelectSelector]:
         """Schema-Eintrag fürs ID-Feld: Dropdown der kürzlich gesehenen, noch
         unbekannten IDs (mit letzten Messwerten als Auswahlhilfe). Lange stille IDs
         werden ausgeblendet, damit die Liste nicht durch durchziehende Fremd-Signale

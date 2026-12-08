@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import copy
 import re
+from collections.abc import Iterable, Mapping
+from typing import Any
 
 from .const import CONF_LACROSSE_ID, CONF_SENSORS
 
@@ -25,8 +27,13 @@ FRIENDLY_NAME = "friendly_name"
 # LaCrosse-IT+-Sende-ID passt in ein Byte.
 ID_MIN, ID_MAX = 0, 255
 
+# entry.options (read-only MappingProxyType) bzw. ein daraus erzeugtes dict
+type Options = Mapping[str, Any]
+# options[CONF_SENSORS]: slug -> {CONF_LACROSSE_ID: int, FRIENDLY_NAME: str}
+type SensorsConfig = dict[str, dict[str, Any]]
 
-def parse_id(raw) -> int | None:
+
+def parse_id(raw: Any) -> int | None:
     """Eingabe (Dropdown-Wert oder Freitext) zu gültiger LaCrosse-ID, sonst None.
 
     Akzeptiert nur ganzzahlige Werte im erlaubten Bereich; "5.0", "", "abc" oder
@@ -63,7 +70,7 @@ def _slugify(name: str) -> str:
     return slug or "sensor"
 
 
-def make_slug(friendly_name: str, existing) -> str:
+def make_slug(friendly_name: str, existing: Iterable[str]) -> str:
     """Eindeutigen Slug aus dem Namen ableiten; bei Kollision _2, _3, … anhängen."""
     base = _slugify(friendly_name)
     existing_set = set(existing)
@@ -75,11 +82,12 @@ def make_slug(friendly_name: str, existing) -> str:
     return f"{base}_{i}"
 
 
-def _sensors(options: dict) -> dict:
-    return options.get(CONF_SENSORS, {})
+def _sensors(options: Options) -> SensorsConfig:
+    sensors: SensorsConfig = options.get(CONF_SENSORS, {})
+    return sensors
 
 
-def id_in_use(options: dict, lacrosse_id: int, *, ignore_slug: str | None = None) -> bool:
+def id_in_use(options: Options, lacrosse_id: int, *, ignore_slug: str | None = None) -> bool:
     """Ist die LaCrosse-ID bereits einem (anderen) Sensor zugeordnet?"""
     for slug, cfg in _sensors(options).items():
         if slug == ignore_slug:
@@ -89,7 +97,9 @@ def id_in_use(options: dict, lacrosse_id: int, *, ignore_slug: str | None = None
     return False
 
 
-def add_sensor(options: dict, lacrosse_id: int, friendly_name: str) -> dict:
+def add_sensor(
+    options: Options, lacrosse_id: int, friendly_name: str
+) -> dict[str, Any]:
     """Neuen Sensor anlegen. Wirft bei leerem Namen / belegter ID."""
     friendly_name = (friendly_name or "").strip()
     if not friendly_name:
@@ -105,12 +115,12 @@ def add_sensor(options: dict, lacrosse_id: int, friendly_name: str) -> dict:
 
 
 def update_sensor(
-    options: dict,
+    options: Options,
     slug: str,
     *,
     lacrosse_id: int | None = None,
     friendly_name: str | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Namen und/oder ID eines bestehenden Sensors ändern (Slug bleibt stabil)."""
     if slug not in _sensors(options):
         raise UnknownSlugError
@@ -132,7 +142,7 @@ def update_sensor(
     return new_options
 
 
-def remove_sensor(options: dict, slug: str) -> dict:
+def remove_sensor(options: Options, slug: str) -> dict[str, Any]:
     """Sensor entfernen."""
     if slug not in _sensors(options):
         raise UnknownSlugError
@@ -141,7 +151,7 @@ def remove_sensor(options: dict, slug: str) -> dict:
     return new_options
 
 
-def sensor_labels(options: dict) -> dict:
+def sensor_labels(options: Options) -> dict[str, str]:
     """slug -> Anzeigelabel ("Name (ID 56)") für Auswahl-Dropdowns."""
     return {
         slug: f"{cfg.get(FRIENDLY_NAME, slug)} (ID {cfg.get(CONF_LACROSSE_ID)})"

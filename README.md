@@ -239,6 +239,7 @@ pytest -q
 # Vollständig gegen echten HA-Core (Linux/WSL, Python 3.14)
 pip install -r requirements-test-ha.txt
 JEELINK_REQUIRE_HA=1 pytest -q --cov=custom_components.jeelink_lacrosse
+mypy   # strenge Typprüfung, Einstellungen in mypy.ini
 ```
 
 Ohne HA-Core werden die Setup-, Flow- und Registry-Tests übersprungen. Mit `JEELINK_REQUIRE_HA=1` schlägt der Lauf fehl, sobald etwas übersprungen wird. Die CI führt beide Varianten aus.

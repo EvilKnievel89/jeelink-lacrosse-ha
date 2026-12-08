@@ -173,6 +173,13 @@ def test_load_unknown_ids_accepts_all_formats():
     assert JeeLinkCoordinator._load_unknown_ids(None) == {}
 
 
+def test_candidate_label_without_record_is_plain_id():
+    """Eine (nicht mehr) aufgezeichnete ID wird ohne Messwerte beschriftet."""
+    with _env():
+        coord = JeeLinkCoordinator(_make_hass(), _make_entry())
+    assert coord.candidate_label(42) == "42"
+
+
 async def test_on_measurement_updates_state_and_battery_fields():
     with _env():
         coord = JeeLinkCoordinator(_make_hass(), _make_entry())

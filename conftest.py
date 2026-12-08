@@ -85,6 +85,7 @@ def _install_ha_import_stubs() -> None:
     event = types.ModuleType("homeassistant.helpers.event")
     storage = types.ModuleType("homeassistant.helpers.storage")
     device_registry = types.ModuleType("homeassistant.helpers.device_registry")
+    entity = types.ModuleType("homeassistant.helpers.entity")
     issue_registry = types.ModuleType("homeassistant.helpers.issue_registry")
     selector = types.ModuleType("homeassistant.helpers.selector")
     components = types.ModuleType("homeassistant.components")
@@ -223,6 +224,7 @@ def _install_ha_import_stubs() -> None:
     event.async_track_time_interval = lambda *a, **k: MagicMock()
     storage.Store = _Store
     device_registry.DeviceInfo = dict     # DeviceInfo(**kwargs) -> dict
+    entity.Entity = _EntityBase
     issue_registry.IssueSeverity = _IssueSeverity
     issue_registry.async_create_issue = lambda *a, **k: None
     issue_registry.async_delete_issue = lambda *a, **k: None
@@ -246,6 +248,7 @@ def _install_ha_import_stubs() -> None:
     helpers.event = event
     helpers.storage = storage
     helpers.device_registry = device_registry
+    helpers.entity = entity
     helpers.issue_registry = issue_registry
     helpers.selector = selector
     components.sensor = sensor
@@ -263,6 +266,7 @@ def _install_ha_import_stubs() -> None:
             "homeassistant.helpers.event": event,
             "homeassistant.helpers.storage": storage,
             "homeassistant.helpers.device_registry": device_registry,
+            "homeassistant.helpers.entity": entity,
             "homeassistant.helpers.issue_registry": issue_registry,
             "homeassistant.helpers.selector": selector,
             "homeassistant.components": components,

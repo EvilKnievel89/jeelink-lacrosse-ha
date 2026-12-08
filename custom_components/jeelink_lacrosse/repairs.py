@@ -13,9 +13,14 @@ letztem Messwert je Kandidat als Unterscheidungshilfe.
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import voluptuous as vol
+try:
+    # Neuere HA-Versionen nutzen probatio (API-kompatibler voluptuous-Nachfolger)
+    # und typisieren data_schema darauf; ältere bringen nur voluptuous mit.
+    import probatio as vol
+except ImportError:  # pragma: no cover - nur ältere HA-Versionen
+    import voluptuous as vol  # type: ignore[no-redef]
 
 from homeassistant.components.repairs import RepairsFlow
 from homeassistant.core import HomeAssistant
@@ -23,7 +28,14 @@ from homeassistant.helpers import issue_registry as ir
 
 from . import _sensor_config as sc
 from .const import DOMAIN
-from .coordinator import JeeLinkCoordinator, async_get_loaded_coordinator
+from .coordinator import (
+    JeeLinkCoordinator,
+    SensorState,
+    async_get_loaded_coordinator,
+)
+
+if TYPE_CHECKING:
+    from homeassistant.components.repairs import RepairsFlowResult
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -54,7 +66,7 @@ def _new_sensor_issue_id(entry_id: str) -> str:
 async def async_create_id_replacement_issue(
     hass: HomeAssistant,
     entry_id: str,
-    offline: dict[str, Any],
+    offline: dict[str, SensorState],
 ) -> None:
     """Konsolidiertes Repairs-Issue erzeugen/aktualisieren (offline + Kandidaten)."""
     offline_names = ", ".join(
@@ -136,12 +148,12 @@ class JeeLinkIdReplacementRepairFlow(RepairsFlow):
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
+    ) -> RepairsFlowResult:
         return await self.async_step_confirm()
 
     async def async_step_confirm(
         self, user_input: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
+    ) -> RepairsFlowResult:
         coordinator = self._coordinator()
         if coordinator is None:
             return self.async_abort(reason="entry_not_loaded")
@@ -196,7 +208,7 @@ class JeeLinkIdReplacementRepairFlow(RepairsFlow):
         )
 
     @staticmethod
-    def _sensor_label(state) -> str:
+    def _sensor_label(state: SensorState) -> str:
         """Offline-Sensor mit zuletzt gemessener Temperatur (Matching-Hilfe)."""
         if state.temperature is not None:
             return f"{state.friendly_name} (zuletzt {state.temperature:.1f} °C)"
@@ -216,12 +228,12 @@ class JeeLinkNewSensorRepairFlow(RepairsFlow):
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
+    ) -> RepairsFlowResult:
         return await self.async_step_confirm()
 
     async def async_step_confirm(
         self, user_input: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
+    ) -> RepairsFlowResult:
         coordinator = self._coordinator()
         if coordinator is None:
             return self.async_abort(reason="entry_not_loaded")

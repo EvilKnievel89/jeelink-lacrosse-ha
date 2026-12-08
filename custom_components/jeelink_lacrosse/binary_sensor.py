@@ -7,14 +7,18 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from homeassistant.components.binary_sensor import (
-    BinarySensorDeviceClass,
-    BinarySensorEntity,
-)
+from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.const import EntityCategory
 
 from .coordinator import JeeLinkConfigEntry, JeeLinkCoordinator
 from .entity import JeeLinkEntity
+
+try:
+    from homeassistant.components.binary_sensor.const import BinarySensorDeviceClass
+except ImportError:  # pragma: no cover - ältere HA: Klasse im Paket selbst
+    from homeassistant.components.binary_sensor import (  # type: ignore[attr-defined]
+        BinarySensorDeviceClass,
+    )
 
 # Reine Push-Entities ohne eigene Updates/Actions -> keine Parallelitätsgrenze.
 PARALLEL_UPDATES = 0

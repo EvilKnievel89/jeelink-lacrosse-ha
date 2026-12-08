@@ -22,7 +22,8 @@ jobs:
         run: pytest -q
 
   homeassistant:
-    # Voller Lauf gegen echten HA-Core inkl. Config-/Options-Flow und Setup.
+    # Voller Lauf gegen echten HA-Core inkl. Config-/Options-Flow und Setup,
+    # dazu die strenge Typprüfung (mypy, Konfiguration in mypy.ini).
     # JEELINK_REQUIRE_HA lässt den Lauf scheitern, falls trotzdem etwas
     # übersprungen wird (z. B. weil der HA-Core nicht importierbar war).
     name: pytest (Home Assistant)
@@ -34,6 +35,8 @@ jobs:
           python-version: "3.14"
       - name: Install test dependencies
         run: pip install -r requirements-test-ha.txt
+      - name: Type check (mypy --strict)
+        run: mypy
       - name: Run tests with coverage
         env:
           JEELINK_REQUIRE_HA: "1"

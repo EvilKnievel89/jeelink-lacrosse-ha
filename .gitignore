@@ -10,3 +10,6 @@ __pycache__/
 .coverage
 .coverage.*
 coverage.xml
+
+# mypy
+.mypy_cache/

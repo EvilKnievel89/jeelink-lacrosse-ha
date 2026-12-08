@@ -41,7 +41,7 @@ class JeeLinkSerialReader:
         self._on_connection_change = on_connection_change
         self._connected = False
         self._running = False
-        self._task: asyncio.Task | None = None
+        self._task: asyncio.Task[None] | None = None
         self._connection: (
             tuple[asyncio.StreamReader, asyncio.StreamWriter] | None
         ) = None
