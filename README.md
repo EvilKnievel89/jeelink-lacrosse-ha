@@ -75,6 +75,8 @@ Zunächst entstehen noch keine Entities – zuerst werden Sensoren hinzugefügt.
 
 Port oder Baudrate lassen sich später ändern, ohne die Integration neu einzurichten: im Drei-Punkte-Menü des Eintrags **Neu konfigurieren** wählen. Sensoren, Entities und Verlauf bleiben dabei erhalten.
 
+Jeder Stick lässt sich nur einmal einrichten. Das gilt auch, wenn er unter einem anderen Pfad angegeben wird, z. B. `/dev/ttyUSB0` statt des `by-id`-Pfads: Zwei Einträge auf demselben Port würden sich die empfangenen Daten teilen.
+
 ## Entfernen
 
 1. **Einstellungen → Geräte & Dienste → JeeLink LaCrosse** öffnen.

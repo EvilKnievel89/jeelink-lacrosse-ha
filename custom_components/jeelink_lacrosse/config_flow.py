@@ -8,6 +8,7 @@ den Options Flow (Phase 7) in entry.options.
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any
 
 import probatio as vol  # Schema-Bibliothek von HA (voluptuous-kompatibel)
@@ -26,6 +27,17 @@ _LOGGER = logging.getLogger(__name__)
 # Sentinel im Port-Dropdown für „Pfad manuell eingeben". Das Label kommt aus
 # strings.json (selector.device.options.manual), damit es übersetzbar ist.
 MANUAL_PATH = "manual"
+
+
+def _same_port(device: str, others: list[str]) -> bool:
+    """Zeigt ``device`` auf denselben Port wie einer der ``others``?
+
+    Löst Symlinks auf, damit z. B. ``/dev/serial/by-id/usb-FTDI_…`` und
+    ``/dev/ttyUSB0`` als derselbe Stick erkannt werden. Blockierend
+    (Dateisystem) -> im Executor aufrufen.
+    """
+    target = os.path.realpath(device)
+    return any(os.path.realpath(other) == target for other in others)
 
 
 class JeeLinkConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -115,7 +127,9 @@ class JeeLinkConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             device = user_input[CONF_DEVICE]
             baud = user_input[CONF_BAUD]
-            if not await JeeLinkSerialReader.test_connection(device, baud):
+            if await self._async_port_in_use(device, ignore_entry_id=entry.entry_id):
+                errors["base"] = "already_in_use"
+            elif not await JeeLinkSerialReader.test_connection(device, baud):
                 errors["base"] = "cannot_connect"
             else:
                 return self.async_update_reload_and_abort(
@@ -173,6 +187,11 @@ class JeeLinkConfigFlow(ConfigFlow, domain=DOMAIN):
         """Doppelte verhindern, Verbindung testen, Eintrag anlegen."""
         await self.async_set_unique_id(device)
         self._abort_if_unique_id_configured()
+        # Die unique_id ist der eingegebene Pfad; derselbe Stick kann aber unter
+        # mehreren Pfaden erreichbar sein (by-id-Link vs. /dev/ttyUSB0) oder ein
+        # Eintrag wurde per Reconfigure auf einen anderen Pfad umgestellt.
+        if await self._async_port_in_use(device):
+            return self.async_abort(reason="already_configured")
 
         if not await JeeLinkSerialReader.test_connection(device, baud):
             # Bei Fehler in den manuellen Schritt mit vorbelegtem Pfad zurück,
@@ -193,3 +212,20 @@ class JeeLinkConfigFlow(ConfigFlow, domain=DOMAIN):
             title=f"JeeLink ({device})",
             data={CONF_DEVICE: device, CONF_BAUD: baud},
         )
+
+    async def _async_port_in_use(
+        self, device: str, *, ignore_entry_id: str | None = None
+    ) -> bool:
+        """Nutzt ein anderer Eintrag bereits denselben Port (unique-config-entry)?
+
+        Zwei Einträge auf einem Port würden sich die empfangenen Zeilen teilen
+        (Linux sperrt den Port nicht), daher auch beim Reconfigure prüfen.
+        """
+        others = [
+            entry.data[CONF_DEVICE]
+            for entry in self._async_current_entries(include_ignore=False)
+            if entry.entry_id != ignore_entry_id
+        ]
+        if not others:
+            return False
+        return await self.hass.async_add_executor_job(_same_port, device, others)

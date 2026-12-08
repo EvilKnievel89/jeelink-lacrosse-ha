@@ -39,7 +39,8 @@
       }
     },
     "error": {
-      "cannot_connect": "Failed to connect to the JeeLink. Check the path and baud rate."
+      "cannot_connect": "Failed to connect to the JeeLink. Check the path and baud rate.",
+      "already_in_use": "This port is already used by another JeeLink entry."
     },
     "abort": {
       "already_configured": "This JeeLink is already configured.",

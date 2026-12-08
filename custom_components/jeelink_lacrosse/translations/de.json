@@ -39,7 +39,8 @@
       }
     },
     "error": {
-      "cannot_connect": "Verbindung zum JeeLink fehlgeschlagen. Prüfe Pfad und Baudrate."
+      "cannot_connect": "Verbindung zum JeeLink fehlgeschlagen. Prüfe Pfad und Baudrate.",
+      "already_in_use": "Dieser Port wird bereits von einem anderen JeeLink-Eintrag verwendet."
     },
     "abort": {
       "already_configured": "Dieser JeeLink ist bereits eingerichtet.",

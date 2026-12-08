@@ -202,3 +202,96 @@ async def test_reconfigure_cannot_connect_recovers(hass):
     assert result3["type"] == "abort"
     assert result3["reason"] == "reconfigure_successful"
     assert entry.data[CONF_DEVICE] == "/dev/ttyUSB1"
+
+
+def _port_with_alias(tmp_path):
+    """Fake-Port plus by-id-Symlink darauf (wie /dev/serial/by-id/… -> ttyUSB0)."""
+    port = tmp_path / "ttyUSB0"
+    port.touch()
+    alias = tmp_path / "usb-FTDI_FT232R_USB_UART_ABC-if00-port0"
+    alias.symlink_to(port)
+    return str(port), str(alias)
+
+
+async def test_same_stick_via_alias_path_aborts(hass, tmp_path):
+    """unique-config-entry: derselbe Stick unter einem anderen Pfad (Symlink)
+    wird erkannt, obwohl die unique_id (= Pfadtext) abweicht."""
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    port, alias = _port_with_alias(tmp_path)
+    MockConfigEntry(
+        domain=DOMAIN, unique_id=port, data={CONF_DEVICE: port, CONF_BAUD: 57600}
+    ).add_to_hass(hass)
+
+    with patch(_LIST, return_value=_PORTS), \
+         patch(_TEST_CONN, return_value=True) as test_conn:
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "user"}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_DEVICE: MANUAL_PATH, CONF_BAUD: 57600}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_DEVICE: alias, CONF_BAUD: 57600}
+        )
+
+    assert result["type"] == "abort"
+    assert result["reason"] == "already_configured"
+    test_conn.assert_not_called()        # belegter Port wird nicht geöffnet
+    assert len(hass.config_entries.async_entries(DOMAIN)) == 1
+
+
+async def test_reconfigure_to_port_of_other_entry_is_refused(hass, tmp_path):
+    """Reconfigure darf einen Eintrag nicht auf den Port eines anderen legen –
+    auch nicht über einen Alias-Pfad."""
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    port, alias = _port_with_alias(tmp_path)
+    MockConfigEntry(
+        domain=DOMAIN, unique_id=port, data={CONF_DEVICE: port, CONF_BAUD: 57600}
+    ).add_to_hass(hass)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="/dev/ttyUSB1",
+        data={CONF_DEVICE: "/dev/ttyUSB1", CONF_BAUD: 57600},
+    )
+    entry.add_to_hass(hass)
+
+    with patch(_LIST, return_value=_PORTS), \
+         patch(_TEST_CONN, return_value=True) as test_conn:
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_DEVICE: alias, CONF_BAUD: 57600}
+        )
+
+    assert result["type"] == "form"
+    assert result["errors"] == {"base": "already_in_use"}
+    test_conn.assert_not_called()
+    assert entry.data[CONF_DEVICE] == "/dev/ttyUSB1"     # unverändert
+
+
+async def test_reconfigure_to_alias_of_own_port_is_allowed(hass, tmp_path):
+    """Der typische Fall: eigenen Eintrag von /dev/ttyUSB0 auf den stabilen
+    by-id-Pfad desselben Sticks umstellen."""
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    port, alias = _port_with_alias(tmp_path)
+    entry = MockConfigEntry(
+        domain=DOMAIN, unique_id=port, data={CONF_DEVICE: port, CONF_BAUD: 57600}
+    )
+    entry.add_to_hass(hass)
+
+    with patch(_LIST, return_value=_PORTS), \
+         patch(_TEST_CONN, return_value=True):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_DEVICE: alias, CONF_BAUD: 57600}
+        )
+
+    assert result["type"] == "abort"
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data[CONF_DEVICE] == alias
