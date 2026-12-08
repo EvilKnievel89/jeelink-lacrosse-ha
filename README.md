@@ -11,7 +11,7 @@ Die Integration arbeitet rein **lokal** (kein Cloud-Zugriff) und **push-basiert*
 - 🌡️ Temperatur- und Luftfeuchte-Sensoren je LaCrosse-Sensor
 - 🔋 Binärsensor **„Batterie schwach"** (echte Schwachbatterie-Warnung aus dem HUM-Bit)
 - 🛠️ Diagnose-Binärsensor **„Neue Batterie"** (kurz nach Batteriewechsel gesetzt)
-- 📴 **Offline-Erkennung**: Sensoren werden `unavailable`, wenn länger keine Daten kommen
+- 📴 **Offline-Erkennung**: Sensoren werden `unavailable`, wenn länger keine Daten kommen (Schwelle einstellbar); ist der Stick getrennt, werden alle Entities sofort `unavailable`
 - 🔁 **Repairs-Dialog zur ID-Neuzuweisung**: LaCrosse-IT+-Sensoren würfeln ihre Sende-ID bei jedem Batteriewechsel neu – die Integration erkennt das und bietet an, die neue ID dem bestehenden Sensor zuzuweisen (Historie und Entities bleiben erhalten)
 - ⚙️ Geführtes Setup (Config Flow) und Sensor-Verwaltung (Options Flow), komplett über die UI
 
@@ -47,6 +47,8 @@ Die Integration arbeitet rein **lokal** (kein Cloud-Zugriff) und **push-basiert*
 
 Zunächst entstehen noch keine Entities – zuerst werden Sensoren hinzugefügt.
 
+Port oder Baudrate lassen sich später ändern, ohne die Integration neu einzurichten: im Drei-Punkte-Menü des Eintrags **Neu konfigurieren** wählen. Sensoren, Entities und Verlauf bleiben dabei erhalten.
+
 ## Entfernen
 
 1. **Einstellungen → Geräte & Dienste → JeeLink LaCrosse** öffnen.
@@ -64,6 +66,9 @@ Bei der Integration auf **„Konfigurieren"**:
 - **Sensor hinzufügen** – LaCrosse-ID und Anzeigename angeben. Zuletzt empfangene, noch nicht zugeordnete IDs werden als Hilfestellung angezeigt.
 - **Sensor bearbeiten** – Name und/oder ID ändern.
 - **Sensor entfernen**.
+- **Einstellungen** – **Offline-Schwelle (Minuten)**: Wie lange ein Sensor schweigen darf, bevor seine Entities `unavailable` werden. Standard `30`, erlaubt `1`–`1440`. LaCrosse-IT+-Sensoren senden etwa alle 4 Sekunden; ein zu kleiner Wert lässt Sensoren bei kurzen Funkstörungen flackern. Die Schwelle bestimmt außerdem, ab wann ein Sensor als „offline“ für die Batteriewechsel-Erkennung gilt und welche unbekannten IDs beim Hinzufügen als „kürzlich empfangen“ angeboten werden.
+
+Jede Änderung im Options-Dialog lädt die Integration kurz neu.
 
 Je konfiguriertem Sensor entstehen vier Entities:
 
@@ -73,6 +78,12 @@ Je konfiguriertem Sensor entstehen vier Entities:
 | Luftfeuchtigkeit | `sensor` | %, `device_class: humidity` (entfällt bei Sensoren ohne Feuchtefühler) |
 | Batteriestand | `binary_sensor` | `device_class: battery` – *an* = schwach |
 | Neue Batterie | `binary_sensor` | Diagnose – kurz nach Batteriewechsel *an* |
+
+## Verfügbarkeit & Verbindung
+
+- **Sensor still:** Kommen von einem Sensor länger als die Offline-Schwelle keine Daten, werden seine Entities `unavailable`. Geprüft wird alle 5 Minuten; im Log steht einmal „Sensor '…' ist offline“ und beim nächsten Empfang einmal „ist wieder online“.
+- **Stick getrennt:** Bricht die serielle Verbindung ab (Stick abgezogen, USB-Passthrough weg), werden **alle** Entities sofort `unavailable`. Die Integration versucht alle 30 Sekunden, die Verbindung wiederherzustellen, und loggt den Verlust und die Rückkehr jeweils nur einmal.
+- **Stick beim Start nicht erreichbar:** Die Integration zeigt „Wird erneut versucht“ mit dem Grund an, und Home Assistant wiederholt das Setup automatisch.
 
 ## Batteriewechsel & ID-Neuzuweisung
 
@@ -103,7 +114,8 @@ OK 9 <ID> <STATUS> <T_H> <T_L> <HUM>
     logs:
       custom_components.jeelink_lacrosse: debug
   ```
-- **Sensor wird zu schnell/zu langsam `unavailable`:** Die Offline-Schwelle ist in `const.py` (`OFFLINE_THRESHOLD_MINUTES`) hinterlegt.
+- **Sensor wird zu schnell/zu langsam `unavailable`:** Die Offline-Schwelle unter **Konfigurieren → Einstellungen** anpassen (siehe [Sensoren verwalten](#sensoren-verwalten-options-flow)).
+- **Alle Sensoren gleichzeitig `unavailable`:** Meist ist die Verbindung zum Stick weg. Im Log nach „JeeLink auf … nicht erreichbar“ suchen; ändert sich der Pfad nach dem Umstecken, über **Neu konfigurieren** den stabilen `/dev/serial/by-id/…`-Pfad eintragen.
 
 ## Entwicklung
 

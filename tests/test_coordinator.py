@@ -9,6 +9,8 @@ Geprüft werden u. a. die ggü. v2 korrigierten Fehler: unregister_listener-Cras
 gemerktes Timer-Unsub-Handle, Store statt entry.options, neue/schwache Batterie.
 """
 import contextlib
+import copy
+import logging
 import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -282,17 +284,60 @@ async def test_listener_fires_on_measurement():
     assert fired == [1]
 
 
-async def test_is_available_uses_offline_threshold():
+async def test_has_recent_data_uses_offline_threshold():
     coord = JeeLinkCoordinator(_make_hass(), _make_entry())
     coord.sensors["bad"] = SensorState(56, "Badezimmer")
 
-    assert coord.is_available("bad") is False        # nie gesehen
+    assert coord.has_recent_data("bad") is False     # nie gesehen
 
     coord.sensors["bad"].last_seen = time.time()
-    assert coord.is_available("bad") is True         # gerade gesehen
+    assert coord.has_recent_data("bad") is True      # gerade gesehen
 
     coord.sensors["bad"].last_seen = time.time() - (DEFAULT_OFFLINE_THRESHOLD_MINUTES * 60 + 10)
-    assert coord.is_available("bad") is False         # älter als Schwelle
+    assert coord.has_recent_data("bad") is False     # älter als Schwelle
+
+
+async def test_is_available_needs_connection_and_recent_data():
+    """Entity-Verfügbarkeit = Stick verbunden UND Sensor sendet noch."""
+    coord = JeeLinkCoordinator(_make_hass(), _make_entry())
+    coord.sensors["bad"] = SensorState(56, "Badezimmer")
+    coord.sensors["bad"].last_seen = time.time()
+
+    coord.connected = False
+    assert coord.is_available("bad") is False        # Stick weg -> sofort aus
+    coord.connected = True
+    assert coord.is_available("bad") is True
+    coord.sensors["bad"].last_seen = 0.0
+    assert coord.is_available("bad") is False        # verbunden, aber nie gesehen
+
+
+async def test_async_start_marks_connected_and_wires_connection_callback():
+    with _env() as MockReader:
+        coord = JeeLinkCoordinator(_make_hass(), _make_entry())
+        assert coord.connected is False
+        await coord.async_start()
+
+    assert coord.connected is True
+    kwargs = MockReader.call_args.kwargs
+    assert kwargs["on_connection_change"] == coord._on_connection_change
+
+
+async def test_connection_loss_makes_all_entities_unavailable_at_once():
+    """Stick getrennt -> alle Listener feuern, Verfügbarkeit sofort aus;
+    wieder verbunden -> erneut alle Listener, Verfügbarkeit zurück."""
+    with _env():
+        coord = JeeLinkCoordinator(_make_hass(), _make_entry())
+        await coord.async_start()
+    coord.sensors["bad"].last_seen = time.time()
+    fired = []
+    coord.register_listener("bad", lambda: fired.append(coord.is_available("bad")))
+
+    coord._on_connection_change(False)
+    assert fired == [False]
+    assert coord.has_recent_data("bad") is True      # Daten selbst noch frisch
+
+    coord._on_connection_change(True)
+    assert fired == [False, True]
 
 
 async def test_offline_threshold_defaults_to_30():
@@ -310,9 +355,9 @@ async def test_offline_threshold_is_configurable_via_options():
 
     coord.sensors["bad"] = SensorState(56, "Badezimmer")
     coord.sensors["bad"].last_seen = time.time() - (5 * 60)        # 5 min < 10 min
-    assert coord.is_available("bad") is True
+    assert coord.has_recent_data("bad") is True
     coord.sensors["bad"].last_seen = time.time() - (10 * 60 + 5)   # älter als 10 min
-    assert coord.is_available("bad") is False
+    assert coord.has_recent_data("bad") is False
 
 
 async def test_async_stop_cancels_timer_and_flushes_store():
@@ -327,3 +372,138 @@ async def test_async_stop_cancels_timer_and_flushes_store():
     assert coord._unsub_interval is None
     reader.async_stop.assert_awaited_once()
     assert coord._store.saved, "async_stop sollte den State final flushen (async_save)"
+
+
+@contextlib.contextmanager
+def _no_issues():
+    """Repairs-Aufrufe der Offline-Prüfung neutralisieren (hier nicht im Fokus)."""
+    from custom_components.jeelink_lacrosse import repairs
+
+    with patch.object(repairs, "async_create_id_replacement_issue", new=AsyncMock()), \
+         patch.object(repairs, "async_delete_id_replacement_issue"), \
+         patch.object(repairs, "async_create_new_sensor_issue", new=AsyncMock()), \
+         patch.object(repairs, "async_delete_new_sensor_issue"):
+        yield
+
+
+async def test_offline_and_back_online_are_logged_once(caplog):
+    """log-when-unavailable: "offline" und "wieder online" je genau EINMAL,
+    auch über mehrere Prüfläufe bzw. Messungen hinweg."""
+    caplog.set_level(logging.INFO, logger=COORD)
+    with _env():
+        coord = JeeLinkCoordinator(_make_hass(), _make_entry())
+        await coord.async_start()
+    fired = []
+    coord.register_listener("bad", lambda: fired.append(1))
+
+    await coord._on_measurement(parse_line("OK 9 56 1 4 156 37"))
+    coord.sensors["bad"].last_seen = time.time() - (
+        DEFAULT_OFFLINE_THRESHOLD_MINUTES * 60 + 10
+    )
+    with _no_issues():
+        await coord._async_check_offline_sensors()
+        await coord._async_check_offline_sensors()   # zweiter Lauf: kein neues Log
+
+    assert coord.sensors["bad"].available is False
+    assert len(fired) == 2                           # Messung + Offline-Wechsel
+
+    await coord._on_measurement(parse_line("OK 9 56 1 4 156 37"))
+    await coord._on_measurement(parse_line("OK 9 56 1 4 156 37"))
+
+    messages = [r.getMessage() for r in caplog.records]
+    assert sum("ist offline" in m for m in messages) == 1
+    assert sum("wieder online" in m for m in messages) == 1
+
+
+async def test_first_reading_after_start_is_not_logged_as_back_online(caplog):
+    """Ohne vorheriges "offline"-Log gibt es auch kein "wieder online"."""
+    caplog.set_level(logging.INFO, logger=COORD)
+    with _env():
+        coord = JeeLinkCoordinator(_make_hass(), _make_entry())
+        await coord.async_start()
+    await coord._on_measurement(parse_line("OK 9 56 1 4 156 37"))
+
+    assert not any("wieder online" in r.getMessage() for r in caplog.records)
+
+
+async def test_repeated_unknown_id_updates_its_record():
+    """Zweiter Empfang derselben unbekannten ID: Zähler/Zeit/Werte aktualisieren."""
+    coord = JeeLinkCoordinator(_make_hass(), _make_entry())
+    await coord._on_measurement(parse_line("OK 9 23 1 4 156 37"))
+    first_seen = coord.unknown_ids[23]["first_seen"]
+    await coord._on_measurement(parse_line("OK 9 23 1 4 200 55"))
+
+    rec = coord.unknown_ids[23]
+    assert rec["count"] == 2
+    assert rec["first_seen"] == first_seen
+    assert rec["temperature"] == parse_line("OK 9 23 1 4 200 55").temperature
+    assert rec["humidity"] == 55
+
+
+async def test_reassign_id_updates_options_and_forgets_unknown_id():
+    with _env():
+        hass = _make_hass()
+        entry = _make_entry()
+        original_options = copy.deepcopy(entry.options)
+        coord = JeeLinkCoordinator(hass, entry)
+        await coord.async_start()
+    coord.sensors["bad"].last_seen = time.time()
+    coord.unknown_ids = {77: {"first_seen": 1.0, "last_seen": 2.0, "count": 5,
+                              "temperature": 20.0, "humidity": 40}}
+
+    await coord.reassign_id("bad", 77)
+
+    state = coord.sensors["bad"]
+    assert (state.lacrosse_id, state.last_seen, state.available) == (77, 0.0, False)
+    assert 77 not in coord.unknown_ids
+    assert coord._store.saved                         # State sofort persistiert
+    hass.config_entries.async_update_entry.assert_called_once()
+    new_options = hass.config_entries.async_update_entry.call_args.kwargs["options"]
+    assert new_options[CONF_SENSORS]["bad"][CONF_LACROSSE_ID] == 77
+    assert entry.options == original_options          # Original nicht mutiert
+
+
+async def test_add_sensor_writes_options_and_forgets_unknown_id():
+    with _env():
+        hass = _make_hass()
+        coord = JeeLinkCoordinator(hass, _make_entry())
+        await coord.async_start()
+    coord.unknown_ids = {77: {"first_seen": 1.0, "last_seen": 2.0, "count": 5,
+                              "temperature": 20.0, "humidity": 40}}
+
+    await coord.add_sensor(77, "Keller")
+
+    assert 77 not in coord.unknown_ids
+    new_options = hass.config_entries.async_update_entry.call_args.kwargs["options"]
+    assert new_options[CONF_SENSORS]["keller"] == {
+        CONF_LACROSSE_ID: 77, "friendly_name": "Keller",
+    }
+
+
+async def test_add_sensor_rejects_used_id_without_side_effects():
+    """Belegte ID -> SensorConfigError, BEVOR State oder Optionen geändert werden."""
+    from custom_components.jeelink_lacrosse import _sensor_config as sc
+
+    with _env():
+        hass = _make_hass()
+        coord = JeeLinkCoordinator(hass, _make_entry())
+        await coord.async_start()
+    saved_before = len(coord._store.saved)
+
+    try:
+        await coord.add_sensor(56, "Doppelt")            # 56 gehört "bad"
+    except sc.SensorConfigError as err:
+        assert err.error_key == "id_in_use"
+    else:
+        raise AssertionError("SensorConfigError erwartet")
+
+    hass.config_entries.async_update_entry.assert_not_called()
+    assert len(coord._store.saved) == saved_before
+
+
+def test_get_loaded_coordinator_without_entry_id():
+    from custom_components.jeelink_lacrosse.coordinator import (
+        async_get_loaded_coordinator,
+    )
+
+    assert async_get_loaded_coordinator(MagicMock(), None) is None

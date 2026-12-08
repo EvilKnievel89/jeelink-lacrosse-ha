@@ -38,32 +38,16 @@ rules:
     status: exempt
     comment: Die Integration stellt keine Actions bereit.
   config-entry-unloading: done
-  docs-configuration-parameters:
-    status: todo
-    comment: >-
-      Option "Offline-Schwelle" fehlt in der README; die Fehlerbehebung verweist
-      noch auf das veraltete OFFLINE_THRESHOLD_MINUTES in const.py.
+  docs-configuration-parameters: done
   docs-installation-parameters: done
-  entity-unavailable:
-    status: todo
-    comment: >-
-      Bei abgezogenem Stick bleiben Entities bis zur Offline-Schwelle verfügbar;
-      sie sollten sofort unavailable werden, wenn der Reader getrennt ist.
+  entity-unavailable: done
   integration-owner: done
-  log-when-unavailable:
-    status: todo
-    comment: >-
-      Der Reader loggt bei getrenntem Stick alle 30 s eine Warnung statt einmal;
-      für Sensoren fehlt die Meldung "wieder online".
+  log-when-unavailable: done
   parallel-updates: done
   reauthentication-flow:
     status: exempt
     comment: Der JeeLink hat keine Authentifizierung.
-  test-coverage:
-    status: todo
-    comment: >-
-      Gesamt 95 % (gefordert > 95 %); Lücken v. a. in coordinator.py (86 %,
-      Offline-Prüfung/reassign_id/add_sensor) und options_flow.py (92 %).
+  test-coverage: done
 
   # Gold
   devices: done
@@ -82,9 +66,7 @@ rules:
   docs-known-limitations: todo
   docs-supported-devices: todo
   docs-supported-functions: done
-  docs-troubleshooting:
-    status: todo
-    comment: Abschnitt vorhanden, Hinweis zur Offline-Schwelle ist veraltet.
+  docs-troubleshooting: done
   docs-use-cases: todo
   dynamic-devices:
     status: todo

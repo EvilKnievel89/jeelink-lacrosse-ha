@@ -195,3 +195,45 @@ def test_list_serial_ports_builds_labels():
         "/dev/ttyUSB0": "/dev/ttyUSB0 - FT232R USB UART",
         "/dev/ttyUSB1": "/dev/ttyUSB1",
     }
+
+
+async def test_connection_loss_is_logged_and_reported_once(caplog):
+    """log-when-unavailable: Verlust und Rückkehr je EINMAL loggen und melden,
+    auch wenn mehrere Reconnect-Versuche scheitern. Der Erst-Connect beim
+    Start zählt nicht als Wechsel."""
+    import logging
+
+    caplog.set_level(
+        logging.INFO, logger="custom_components.jeelink_lacrosse.serial_reader"
+    )
+    changes = []
+    attempts = 0
+
+    async def mock_connect(url, baudrate):
+        nonlocal attempts
+        attempts += 1
+        mock_reader = AsyncMock()
+        if attempts == 1:
+            mock_reader.readline.side_effect = OSError("USB disconnect")
+        elif attempts in (2, 3):
+            raise OSError("no such device")          # Stick noch weg
+        else:
+            mock_reader.readline.side_effect = asyncio.CancelledError()
+        return mock_reader, _mock_writer()
+
+    with patch(f"{SERIAL_PATCH}.open_serial_connection", side_effect=mock_connect):
+        with patch("custom_components.jeelink_lacrosse.serial_reader.RECONNECT_DELAY", 0):
+            reader = JeeLinkSerialReader(
+                "/dev/ttyUSB0", 57600, AsyncMock(),
+                on_connection_change=changes.append,
+            )
+            await reader.async_start()
+            await asyncio.sleep(0.1)
+            await reader.async_stop()
+
+    assert attempts == 4
+    assert changes == [False, True]
+    messages = [r.getMessage() for r in caplog.records]
+    assert sum("nicht erreichbar" in m for m in messages) == 1
+    assert sum("wieder verbunden" in m for m in messages) == 1
+    assert not any(r.levelno >= logging.WARNING for r in caplog.records)

@@ -151,7 +151,7 @@ class JeeLinkIdReplacementRepairFlow(RepairsFlow):
         offline = {
             slug: state
             for slug, state in coordinator.sensors.items()
-            if not coordinator.is_available(slug) and state.last_seen > 0
+            if not coordinator.has_recent_data(slug) and state.last_seen > 0
         }
         candidate_ids = coordinator.replacement_candidates()
 

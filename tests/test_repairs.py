@@ -41,7 +41,7 @@ class FakeCoordinator:
         self.reassign_id = AsyncMock()
         self.add_sensor = AsyncMock()
 
-    def is_available(self, slug: str) -> bool:
+    def has_recent_data(self, slug: str) -> bool:
         return self._available.get(slug, False)
 
     def replacement_candidates(self) -> list[int]:

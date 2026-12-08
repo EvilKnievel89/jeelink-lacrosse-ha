@@ -77,6 +77,8 @@ class SensorState:
         self.new_battery: bool = False   # frisch eingelegt (STATUS-Bit 7)
         self.last_seen: float = 0.0
         self.available: bool = False
+        # "offline" wurde geloggt -> beim nächsten Empfang "wieder online" loggen
+        self.offline_logged: bool = False
 
 
 class JeeLinkCoordinator:
@@ -100,6 +102,9 @@ class JeeLinkCoordinator:
         self.unknown_ids: dict[int, dict] = {}
         self._dirty = False                       # ungespeicherte State-Änderungen
         self._reader: JeeLinkSerialReader | None = None
+        # Verbindung zum Stick. Ohne Verbindung sind ALLE Entities sofort
+        # unavailable, nicht erst nach Ablauf der Offline-Schwelle.
+        self.connected: bool = False
         self._listeners: dict[str, list[callable]] = {}
         self._store = _store_for(hass, entry.entry_id)
         self._unsub_interval: callable | None = None
@@ -143,8 +148,10 @@ class JeeLinkCoordinator:
             device=self.entry.data[CONF_DEVICE],
             baud=self.entry.data.get(CONF_BAUD, DEFAULT_BAUD),
             on_measurement=self._on_measurement,
+            on_connection_change=self._on_connection_change,
         )
         await self._reader.async_start()
+        self.connected = True
 
         # Periodische Prüfung – Unsub-Handle MERKEN (Fix ggü. v2)
         self._unsub_interval = async_track_time_interval(
@@ -186,12 +193,24 @@ class JeeLinkCoordinator:
             state.new_battery = m.new_battery
             state.last_seen = time.time()
             state.available = True
+            if state.offline_logged:
+                state.offline_logged = False
+                _LOGGER.info("Sensor '%s' ist wieder online", slug)
 
             for cb in self._listeners.get(slug, []):
                 cb()
             self._dirty = True
         else:
             self._track_unknown(m)
+
+    @callback
+    def _on_connection_change(self, connected: bool) -> None:
+        """Stick getrennt/wieder verbunden: alle Entities neu schreiben, damit
+        ihre Verfügbarkeit sofort folgt (Logging übernimmt der Reader)."""
+        self.connected = connected
+        for callbacks in self._listeners.values():
+            for cb in callbacks:
+                cb()
 
     def _track_unknown(self, m: LaCrosseMeasurement) -> None:
         """Unbekannte ID aufzeichnen: Ersterfassung, Häufigkeit, letzte Messwerte."""
@@ -274,12 +293,17 @@ class JeeLinkCoordinator:
                 return slug
         return None
 
-    def is_available(self, slug: str) -> bool:
-        """Verfügbarkeit aus derselben Konstante wie die Offline-Erkennung."""
+    def has_recent_data(self, slug: str) -> bool:
+        """Sensor hat innerhalb der Offline-Schwelle gesendet (unabhängig vom
+        Stick). Grundlage für Offline-Erkennung, Logging und Repairs."""
         state = self.sensors.get(slug)
         if not state or state.last_seen == 0:
             return False
         return (time.time() - state.last_seen) < self.offline_threshold_minutes * 60
+
+    def is_available(self, slug: str) -> bool:
+        """Entity-Verfügbarkeit: Stick verbunden UND Sensor sendet noch."""
+        return self.connected and self.has_recent_data(slug)
 
     # --- Offline-Erkennung und ID-Neuzuweisung ------------------------------
 
@@ -406,8 +430,9 @@ class JeeLinkCoordinator:
 
         for slug, state in self.sensors.items():
             was_available = state.available
-            state.available = self.is_available(slug)
+            state.available = self.has_recent_data(slug)
             if was_available and not state.available:
+                state.offline_logged = True
                 _LOGGER.info(
                     "Sensor '%s' ist offline (keine Daten > %d min)",
                     slug, self.offline_threshold_minutes,

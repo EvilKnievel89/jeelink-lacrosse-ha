@@ -23,6 +23,9 @@ class JeeLinkSerialReader:
     """
     Öffnet den JeeLink-Port, liest Zeilen, parsed sie und ruft
     den `on_measurement`-Callback auf. Reconnectet bei Disconnect.
+
+    Verbindungswechsel (getrennt / wieder verbunden) meldet der optionale
+    `on_connection_change`-Callback; geloggt wird jeder Wechsel genau einmal.
     """
 
     def __init__(
@@ -30,10 +33,13 @@ class JeeLinkSerialReader:
         device: str,
         baud: int,
         on_measurement: Callable[[LaCrosseMeasurement], Any],
+        on_connection_change: Callable[[bool], None] | None = None,
     ) -> None:
         self._device = device
         self._baud = baud
         self._on_measurement = on_measurement
+        self._on_connection_change = on_connection_change
+        self._connected = False
         self._running = False
         self._task: asyncio.Task | None = None
         self._connection: (
@@ -50,6 +56,8 @@ class JeeLinkSerialReader:
         Verbindungsabbrüche behandelt der Loop selbst per Reconnect.
         """
         self._connection = await self._async_open()
+        self._connected = True
+        _LOGGER.info("JeeLink auf %s verbunden – empfange Daten", self._device)
         self._running = True
         self._task = asyncio.create_task(
             self._read_loop(), name="jeelink_read_loop"
@@ -74,17 +82,34 @@ class JeeLinkSerialReader:
 
     async def _async_open(self) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
         """Serial-Port öffnen (mit Timeout, damit ein hängender Port nicht blockiert)."""
-        _LOGGER.info(
+        _LOGGER.debug(
             "Verbinde mit JeeLink auf %s (Baud: %d)", self._device, self._baud
         )
-        connection = await asyncio.wait_for(
+        return await asyncio.wait_for(
             serial_asyncio.open_serial_connection(
                 url=self._device, baudrate=self._baud
             ),
             timeout=OPEN_TIMEOUT,
         )
-        _LOGGER.info("JeeLink verbunden – empfange Daten")
-        return connection
+
+    def _set_connected(self, connected: bool, reason: object = None) -> None:
+        """Verbindungsstatus setzen; nur ein WECHSEL wird geloggt und gemeldet.
+
+        So erscheint ein Verbindungsverlust genau einmal im Log (nicht bei
+        jedem Reconnect-Versuch) und die Rückkehr ebenfalls genau einmal.
+        """
+        if connected == self._connected:
+            return
+        self._connected = connected
+        if connected:
+            _LOGGER.info("JeeLink auf %s wieder verbunden", self._device)
+        else:
+            _LOGGER.info(
+                "JeeLink auf %s nicht erreichbar (%s). Neuer Versuch alle %d s",
+                self._device, reason, RECONNECT_DELAY,
+            )
+        if self._on_connection_change is not None:
+            self._on_connection_change(connected)
 
     async def _read_loop(self) -> None:
         """Äußerer Loop: (neu) verbinden, lesen, bei Fehler reconnecten."""
@@ -92,13 +117,15 @@ class JeeLinkSerialReader:
             try:
                 if self._connection is None:
                     self._connection = await self._async_open()
+                    self._set_connected(True)
                 await self._read_lines()
             except asyncio.CancelledError:
                 break
             except Exception as exc:  # noqa: BLE001 - bewusst breit für Reconnect
                 if self._running:
-                    _LOGGER.warning(
-                        "JeeLink Verbindung unterbrochen (%s). Reconnect in %ds...",
+                    self._set_connected(False, exc)
+                    _LOGGER.debug(
+                        "JeeLink-Verbindung fehlgeschlagen (%s), neuer Versuch in %d s",
                         exc, RECONNECT_DELAY,
                     )
                     await asyncio.sleep(RECONNECT_DELAY)
