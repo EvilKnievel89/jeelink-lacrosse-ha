@@ -1,6 +1,7 @@
 {
   "domain": "jeelink_lacrosse",
   "name": "JeeLink LaCrosse",
+  "categories": ["sensors.temperature_humidity"],
   "codeowners": ["@EvilKnievel89"],
   "config_flow": true,
   "documentation": "https://github.com/EvilKnievel89/jeelink-lacrosse-ha",
