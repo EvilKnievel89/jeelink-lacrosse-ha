@@ -8,7 +8,7 @@ import logging
 import time
 from datetime import timedelta
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
@@ -35,6 +35,36 @@ STORAGE_VERSION = 1
 MIN_REPLACEMENT_SIGHTINGS = 3
 
 
+def _store_for(hass: HomeAssistant, entry_id: str) -> Store:
+    """Store des transienten Laufzeit-States eines Eintrags."""
+    return Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}")
+
+
+async def async_remove_store(hass: HomeAssistant, entry_id: str) -> None:
+    """Gespeicherten Laufzeit-State löschen (beim Entfernen des Eintrags)."""
+    await _store_for(hass, entry_id).async_remove()
+
+
+# Config-Entry mit typisiertem runtime_data (= laufender Coordinator).
+type JeeLinkConfigEntry = ConfigEntry[JeeLinkCoordinator]
+
+
+def async_get_loaded_coordinator(
+    hass: HomeAssistant, entry_id: str | None
+) -> JeeLinkCoordinator | None:
+    """Coordinator eines GELADENEN Eintrags (sonst None).
+
+    Für Flows (Options, Repairs), die nur optional auf den Live-Zustand
+    zugreifen: ein nicht (mehr) geladener Eintrag hat kein gültiges runtime_data.
+    """
+    if entry_id is None:
+        return None
+    entry = hass.config_entries.async_get_entry(entry_id)
+    if entry is None or entry.state is not ConfigEntryState.LOADED:
+        return None
+    return entry.runtime_data
+
+
 class SensorState:
     """Aktueller Zustand eines einzelnen Sensors im Speicher."""
 
@@ -52,7 +82,7 @@ class SensorState:
 class JeeLinkCoordinator:
     """Zentrale Datenklasse für die JeeLink-Integration."""
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+    def __init__(self, hass: HomeAssistant, entry: JeeLinkConfigEntry) -> None:
         self.hass = hass
         self.entry = entry
         # Offline-/Verfügbarkeits-Schwelle: konfigurierbar je Eintrag, sonst Default.
@@ -71,7 +101,7 @@ class JeeLinkCoordinator:
         self._dirty = False                       # ungespeicherte State-Änderungen
         self._reader: JeeLinkSerialReader | None = None
         self._listeners: dict[str, list[callable]] = {}
-        self._store = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
+        self._store = _store_for(hass, entry.entry_id)
         self._unsub_interval: callable | None = None
 
     # --- Start / Stop -------------------------------------------------------

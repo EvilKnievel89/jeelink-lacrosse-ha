@@ -126,6 +126,38 @@ async def test_async_stop_cancels_running_loop():
     mock_writer.close.assert_called()      # finally schließt auch bei Cancel
 
 
+async def test_async_start_raises_when_port_cannot_be_opened():
+    """Der erste Verbindungsaufbau gehört zum Start: Fehler gehen an den
+    Aufrufer (-> ConfigEntryNotReady), es läuft KEIN Hintergrund-Loop an."""
+    with patch(f"{SERIAL_PATCH}.open_serial_connection",
+               side_effect=OSError("no such device")):
+        reader = JeeLinkSerialReader("/dev/ttyNOPE", 57600, AsyncMock())
+        try:
+            await reader.async_start()
+        except OSError:
+            pass
+        else:
+            raise AssertionError("async_start hätte OSError werfen müssen")
+
+    assert reader._task is None
+    assert reader._connection is None
+
+
+async def test_stop_right_after_start_closes_connection():
+    """Wird gestoppt, bevor der Loop lief, schließt async_stop die beim Start
+    geöffnete Verbindung selbst (kein Leak des Transports)."""
+    mock_writer = _mock_writer()
+
+    with patch(f"{SERIAL_PATCH}.open_serial_connection",
+               return_value=(AsyncMock(), mock_writer)):
+        reader = JeeLinkSerialReader("/dev/ttyUSB0", 57600, AsyncMock())
+        await reader.async_start()
+        await reader.async_stop()          # ohne await asyncio.sleep dazwischen
+
+    mock_writer.close.assert_called()
+    assert reader._connection is None
+
+
 async def test_test_connection_success():
     """test_connection gibt True zurück und schließt den Transport."""
     mock_reader = AsyncMock()

@@ -7,6 +7,10 @@
         "data": {
           "device": "Serial port",
           "baud": "Baud rate"
+        },
+        "data_description": {
+          "device": "The serial port of the JeeLink stick. If it is not listed, choose “Enter path manually”.",
+          "baud": "Serial speed of the LaCrosseITPlusReader firmware. Usually 57600."
         }
       },
       "manual": {
@@ -15,6 +19,10 @@
         "data": {
           "device": "Device path",
           "baud": "Baud rate"
+        },
+        "data_description": {
+          "device": "Full path to the serial device. A /dev/serial/by-id/… path stays the same when you replug the stick.",
+          "baud": "Serial speed of the LaCrosseITPlusReader firmware. Usually 57600."
         }
       },
       "reconfigure": {
@@ -23,6 +31,10 @@
         "data": {
           "device": "Serial port",
           "baud": "Baud rate"
+        },
+        "data_description": {
+          "device": "Pick a detected port or type a path.",
+          "baud": "Serial speed of the LaCrosseITPlusReader firmware. Usually 57600."
         }
       }
     },
@@ -106,12 +118,19 @@
         "data": {
           "lacrosse_id": "LaCrosse ID",
           "friendly_name": "Name"
+        },
+        "data_description": {
+          "lacrosse_id": "The ID the sensor transmits (0–255). It changes every time the battery is replaced.",
+          "friendly_name": "Display name, also used as the device name."
         }
       },
       "edit_sensor": {
         "title": "Edit sensor",
         "data": {
           "sensor": "Sensor"
+        },
+        "data_description": {
+          "sensor": "The sensor to edit."
         }
       },
       "edit_details": {
@@ -120,12 +139,19 @@
         "data": {
           "lacrosse_id": "LaCrosse ID",
           "friendly_name": "Name"
+        },
+        "data_description": {
+          "lacrosse_id": "The ID the sensor transmits (0–255). It changes every time the battery is replaced.",
+          "friendly_name": "Display name, also used as the device name."
         }
       },
       "remove_sensor": {
         "title": "Remove sensor",
         "data": {
           "sensor": "Sensor"
+        },
+        "data_description": {
+          "sensor": "The sensor to remove."
         }
       },
       "settings": {
@@ -133,6 +159,9 @@
         "description": "How long a sensor may stay silent before it is marked unavailable (and its tile greys out).",
         "data": {
           "offline_threshold": "Offline threshold (minutes)"
+        },
+        "data_description": {
+          "offline_threshold": "Minutes without a reading after which the sensor's entities become unavailable."
         }
       }
     },
@@ -142,6 +171,18 @@
       "invalid_id": "Please enter a valid LaCrosse ID between 0 and 255.",
       "unknown_sensor": "Unknown sensor.",
       "unknown": "Could not save the change."
+    }
+  },
+  "selector": {
+    "device": {
+      "options": {
+        "manual": "Enter path manually"
+      }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "Could not open the JeeLink on {device}: {error}"
     }
   }
 }

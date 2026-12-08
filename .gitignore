@@ -5,3 +5,8 @@ __pycache__/
 
 # Virtuelle Umgebung (Test-Setup)
 .venv/
+
+# Coverage
+.coverage
+.coverage.*
+coverage.xml

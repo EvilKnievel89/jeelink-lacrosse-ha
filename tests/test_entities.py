@@ -102,6 +102,8 @@ def test_availability_follows_coordinator():
 async def test_listener_lifecycle_and_state_write():
     coord = FakeCoordinator()
     ent = JeeLinkTemperatureSensor(coord, _entry(), "bad")
+    # State-Write abfangen: ohne Plattform/hass würde das echte HA hier werfen.
+    ent.async_write_ha_state = MagicMock()
 
     await ent.async_added_to_hass()
     assert coord.listeners["bad"] == [ent.async_write_ha_state]
@@ -109,7 +111,7 @@ async def test_listener_lifecycle_and_state_write():
     # Coordinator "feuert" -> async_write_ha_state wird aufgerufen
     for cb in coord.listeners["bad"]:
         cb()
-    assert ent._ha_state_writes == 1
+    ent.async_write_ha_state.assert_called_once()
 
     await ent.async_will_remove_from_hass()
     assert coord.listeners["bad"] == []

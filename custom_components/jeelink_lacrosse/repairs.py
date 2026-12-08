@@ -23,6 +23,7 @@ from homeassistant.helpers import issue_registry as ir
 
 from . import _sensor_config as sc
 from .const import DOMAIN
+from .coordinator import JeeLinkCoordinator, async_get_loaded_coordinator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -129,9 +130,9 @@ class JeeLinkIdReplacementRepairFlow(RepairsFlow):
         self._entry_id = entry_id
         self._issue_id = issue_id
 
-    def _coordinator(self):
+    def _coordinator(self) -> JeeLinkCoordinator | None:
         """Aktuellen Coordinator zum Eintrag holen (oder None, wenn entladen)."""
-        return self.hass.data.get(DOMAIN, {}).get(self._entry_id)
+        return async_get_loaded_coordinator(self.hass, self._entry_id)
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -209,9 +210,9 @@ class JeeLinkNewSensorRepairFlow(RepairsFlow):
         self._entry_id = entry_id
         self._issue_id = issue_id
 
-    def _coordinator(self):
+    def _coordinator(self) -> JeeLinkCoordinator | None:
         """Aktuellen Coordinator zum Eintrag holen (oder None, wenn entladen)."""
-        return self.hass.data.get(DOMAIN, {}).get(self._entry_id)
+        return async_get_loaded_coordinator(self.hass, self._entry_id)
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None

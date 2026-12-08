@@ -14,6 +14,8 @@ import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from homeassistant.config_entries import ConfigEntryState
+
 from custom_components.jeelink_lacrosse import _sensor_config as sc
 from custom_components.jeelink_lacrosse import repairs
 from custom_components.jeelink_lacrosse.const import (
@@ -53,9 +55,16 @@ class FakeCoordinator:
 
 
 def _hass_with(entry_id: str, coordinator) -> SimpleNamespace:
-    """hass-Stub, dessen .data den Coordinator unter (DOMAIN, entry_id) führt."""
-    data = {DOMAIN: {entry_id: coordinator}} if coordinator is not None else {DOMAIN: {}}
-    return SimpleNamespace(data=data)
+    """hass-Stub: config_entries liefert einen GELADENEN Eintrag mit dem
+    Coordinator als runtime_data (oder gar keinen Eintrag)."""
+    entries = {}
+    if coordinator is not None:
+        entries[entry_id] = SimpleNamespace(
+            state=ConfigEntryState.LOADED, runtime_data=coordinator
+        )
+    return SimpleNamespace(
+        config_entries=SimpleNamespace(async_get_entry=entries.get)
+    )
 
 
 def _flow(entry_id, coordinator, issue_id=None):
@@ -177,6 +186,17 @@ async def test_flow_offers_only_replacement_candidates():
 
 async def test_flow_aborts_when_entry_not_loaded():
     flow = _flow("e1", coordinator=None)
+    result = await flow.async_step_init()
+    assert result["type"] == "abort"
+    assert result["reason"] == "entry_not_loaded"
+
+
+async def test_flow_aborts_when_entry_exists_but_is_not_loaded():
+    """Eintrag vorhanden, aber z. B. im Setup-Retry -> kein runtime_data nutzen."""
+    flow = _flow("e1", FakeCoordinator())
+    flow.hass.config_entries.async_get_entry("e1").state = (
+        ConfigEntryState.SETUP_RETRY
+    )
     result = await flow.async_step_init()
     assert result["type"] == "abort"
     assert result["reason"] == "entry_not_loaded"

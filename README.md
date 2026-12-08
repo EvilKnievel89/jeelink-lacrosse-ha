@@ -47,6 +47,16 @@ Die Integration arbeitet rein **lokal** (kein Cloud-Zugriff) und **push-basiert*
 
 Zunächst entstehen noch keine Entities – zuerst werden Sensoren hinzugefügt.
 
+## Entfernen
+
+1. **Einstellungen → Geräte & Dienste → JeeLink LaCrosse** öffnen.
+2. Beim Eintrag des Sticks im Drei-Punkte-Menü **Löschen** wählen. Damit werden alle Geräte und Entities dieses Sticks sowie der gespeicherte Laufzeitzustand (zuletzt gesehen, unbekannte IDs) entfernt. Der Verlauf in der Datenbank bleibt bis zur regulären Bereinigung (Recorder `purge_keep_days`) erhalten.
+3. Soll die Integration ganz verschwinden:
+   - **HACS:** HACS → **JeeLink LaCrosse** → Drei-Punkte-Menü → **Entfernen**, danach Home Assistant neu starten.
+   - **Manuell:** den Ordner `config/custom_components/jeelink_lacrosse/` löschen und Home Assistant neu starten.
+
+Einzelne Sensoren entfernt man stattdessen über **Konfigurieren → Sensor entfernen** (siehe unten).
+
 ## Sensoren verwalten (Options Flow)
 
 Bei der Integration auf **„Konfigurieren"**:

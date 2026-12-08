@@ -34,6 +34,21 @@ _TEST_CONN = (
 )
 
 
+@pytest.fixture(autouse=True)
+def _enable_custom_integrations(enable_custom_integrations):
+    """custom_components/ für den Flow-Manager freischalten."""
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _mock_setup_entry():
+    """Nach create_entry startet HA das Setup – hier ohne echten Serial-Port."""
+    with patch(
+        "custom_components.jeelink_lacrosse.async_setup_entry", return_value=True
+    ) as mock_setup:
+        yield mock_setup
+
+
 async def test_user_flow_creates_entry(hass):
     """Port aus dem Dropdown + erfolgreicher Verbindungstest -> Eintrag."""
     with patch(_LIST, return_value=_PORTS), \
@@ -52,10 +67,10 @@ async def test_user_flow_creates_entry(hass):
     assert result2["data"] == {CONF_DEVICE: "/dev/ttyUSB0", CONF_BAUD: 57600}
 
 
-async def test_user_flow_cannot_connect_shows_error(hass):
-    """Fehlgeschlagener Verbindungstest -> Formular mit cannot_connect."""
-    with patch(_LIST, return_value=_PORTS), \
-         patch(_TEST_CONN, return_value=False):
+async def test_user_flow_cannot_connect_recovers(hass):
+    """Fehlgeschlagener Verbindungstest -> manuelles Formular mit cannot_connect;
+    nach Korrektur legt der Flow den Eintrag doch noch an (Error-Recovery)."""
+    with patch(_LIST, return_value=_PORTS),          patch(_TEST_CONN, return_value=False):
         result = await hass.config_entries.flow.async_init(
             DOMAIN, context={"source": "user"}
         )
@@ -64,7 +79,16 @@ async def test_user_flow_cannot_connect_shows_error(hass):
         )
 
     assert result2["type"] == "form"
+    assert result2["step_id"] == "manual"
     assert result2["errors"] == {"base": "cannot_connect"}
+
+    with patch(_TEST_CONN, return_value=True):
+        result3 = await hass.config_entries.flow.async_configure(
+            result2["flow_id"], {CONF_DEVICE: "/dev/ttyUSB1", CONF_BAUD: 57600}
+        )
+
+    assert result3["type"] == "create_entry"
+    assert result3["data"] == {CONF_DEVICE: "/dev/ttyUSB1", CONF_BAUD: 57600}
 
 
 async def test_manual_path_flow(hass):
@@ -146,8 +170,9 @@ async def test_reconfigure_updates_connection(hass):
     assert entry.options[CONF_SENSORS]["bad"][CONF_LACROSSE_ID] == 56
 
 
-async def test_reconfigure_cannot_connect_shows_error(hass):
-    """Fehlgeschlagener Verbindungstest -> Formular mit cannot_connect."""
+async def test_reconfigure_cannot_connect_recovers(hass):
+    """Fehlgeschlagener Verbindungstest -> Formular mit cannot_connect; ein
+    zweiter, erfolgreicher Versuch schließt den Reconfigure-Flow ab."""
     from pytest_homeassistant_custom_component.common import MockConfigEntry
 
     entry = MockConfigEntry(
@@ -157,8 +182,7 @@ async def test_reconfigure_cannot_connect_shows_error(hass):
     )
     entry.add_to_hass(hass)
 
-    with patch(_LIST, return_value=_PORTS), \
-         patch(_TEST_CONN, return_value=False):
+    with patch(_LIST, return_value=_PORTS),          patch(_TEST_CONN, return_value=False):
         result = await hass.config_entries.flow.async_init(
             DOMAIN,
             context={"source": "reconfigure", "entry_id": entry.entry_id},
@@ -169,3 +193,12 @@ async def test_reconfigure_cannot_connect_shows_error(hass):
 
     assert result2["type"] == "form"
     assert result2["errors"] == {"base": "cannot_connect"}
+
+    with patch(_LIST, return_value=_PORTS),          patch(_TEST_CONN, return_value=True):
+        result3 = await hass.config_entries.flow.async_configure(
+            result2["flow_id"], {CONF_DEVICE: "/dev/ttyUSB1", CONF_BAUD: 57600}
+        )
+
+    assert result3["type"] == "abort"
+    assert result3["reason"] == "reconfigure_successful"
+    assert entry.data[CONF_DEVICE] == "/dev/ttyUSB1"

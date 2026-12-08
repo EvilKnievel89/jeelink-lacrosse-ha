@@ -16,6 +16,7 @@ from .protocol import LaCrosseMeasurement, parse_line
 _LOGGER = logging.getLogger(__name__)
 
 RECONNECT_DELAY = 30  # Sekunden vor erneutem Verbindungsversuch
+OPEN_TIMEOUT = 5.0   # Sekunden für das Öffnen des Ports
 
 
 class JeeLinkSerialReader:
@@ -35,9 +36,20 @@ class JeeLinkSerialReader:
         self._on_measurement = on_measurement
         self._running = False
         self._task: asyncio.Task | None = None
+        self._connection: (
+            tuple[asyncio.StreamReader, asyncio.StreamWriter] | None
+        ) = None
 
     async def async_start(self) -> None:
-        """Startet den Lese-Loop als Hintergrund-Task."""
+        """Port öffnen und den Lese-Loop als Hintergrund-Task starten.
+
+        Der erste Verbindungsaufbau passiert hier (nicht erst im Loop), damit
+        das Setup einen fehlenden/belegten Port sofort bemerkt: die Exception
+        (``OSError``, ``serial.SerialException``, ``TimeoutError``) geht an den
+        Aufrufer, der daraus ``ConfigEntryNotReady`` macht. Erst spätere
+        Verbindungsabbrüche behandelt der Loop selbst per Reconnect.
+        """
+        self._connection = await self._async_open()
         self._running = True
         self._task = asyncio.create_task(
             self._read_loop(), name="jeelink_read_loop"
@@ -52,13 +64,35 @@ class JeeLinkSerialReader:
                 await self._task
             except asyncio.CancelledError:
                 pass
+        # Wurde die Task gecancelt, bevor sie überhaupt lief, hält niemand
+        # sonst die beim Start geöffnete Verbindung -> hier schließen.
+        if self._connection is not None:
+            _, writer = self._connection
+            self._connection = None
+            writer.close()
         _LOGGER.debug("JeeLink Serial-Reader gestoppt")
 
+    async def _async_open(self) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+        """Serial-Port öffnen (mit Timeout, damit ein hängender Port nicht blockiert)."""
+        _LOGGER.info(
+            "Verbinde mit JeeLink auf %s (Baud: %d)", self._device, self._baud
+        )
+        connection = await asyncio.wait_for(
+            serial_asyncio.open_serial_connection(
+                url=self._device, baudrate=self._baud
+            ),
+            timeout=OPEN_TIMEOUT,
+        )
+        _LOGGER.info("JeeLink verbunden – empfange Daten")
+        return connection
+
     async def _read_loop(self) -> None:
-        """Äußerer Loop: verbinden, lesen, bei Fehler reconnecten."""
+        """Äußerer Loop: (neu) verbinden, lesen, bei Fehler reconnecten."""
         while self._running:
             try:
-                await self._connect_and_read()
+                if self._connection is None:
+                    self._connection = await self._async_open()
+                await self._read_lines()
             except asyncio.CancelledError:
                 break
             except Exception as exc:  # noqa: BLE001 - bewusst breit für Reconnect
@@ -69,17 +103,10 @@ class JeeLinkSerialReader:
                     )
                     await asyncio.sleep(RECONNECT_DELAY)
 
-    async def _connect_and_read(self) -> None:
-        """Öffnet die Serial-Verbindung und liest Zeilen bis zur Exception."""
-        _LOGGER.info(
-            "Verbinde mit JeeLink auf %s (Baud: %d)", self._device, self._baud
-        )
-
-        reader, writer = await serial_asyncio.open_serial_connection(
-            url=self._device,
-            baudrate=self._baud,
-        )
-        _LOGGER.info("JeeLink verbunden – empfange Daten")
+    async def _read_lines(self) -> None:
+        """Liest Zeilen der offenen Verbindung bis zur Exception und schließt sie."""
+        assert self._connection is not None
+        reader, writer = self._connection
 
         try:
             while self._running:
@@ -113,6 +140,7 @@ class JeeLinkSerialReader:
                     await result
         finally:
             # Transport in jedem Fall schließen (Reconnect, Cancel, Fehler)
+            self._connection = None
             writer.close()
             try:
                 await writer.wait_closed()
@@ -129,7 +157,7 @@ class JeeLinkSerialReader:
         try:
             reader, writer = await asyncio.wait_for(
                 serial_asyncio.open_serial_connection(url=device, baudrate=baud),
-                timeout=5.0,
+                timeout=OPEN_TIMEOUT,
             )
             await asyncio.wait_for(reader.readline(), timeout=3.0)
             return True

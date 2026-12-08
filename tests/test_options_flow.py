@@ -22,6 +22,12 @@ from custom_components.jeelink_lacrosse.const import (  # noqa: E402
 _DATA = {CONF_DEVICE: "/dev/ttyUSB0", CONF_BAUD: 57600}
 
 
+@pytest.fixture(autouse=True)
+def _enable_custom_integrations(enable_custom_integrations):
+    """custom_components/ für den Flow-Manager freischalten."""
+    yield
+
+
 def _entry(hass, sensors):
     from pytest_homeassistant_custom_component.common import MockConfigEntry
 

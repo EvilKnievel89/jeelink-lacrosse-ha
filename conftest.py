@@ -80,6 +80,7 @@ def _install_ha_import_stubs() -> None:
     core = types.ModuleType("homeassistant.core")
     const = types.ModuleType("homeassistant.const")
     config_entries = types.ModuleType("homeassistant.config_entries")
+    exceptions = types.ModuleType("homeassistant.exceptions")
     helpers = types.ModuleType("homeassistant.helpers")
     event = types.ModuleType("homeassistant.helpers.event")
     storage = types.ModuleType("homeassistant.helpers.storage")
@@ -96,6 +97,19 @@ def _install_ha_import_stubs() -> None:
 
     class ConfigEntry:
         ...
+
+    class _ConfigEntryState:
+        LOADED = "loaded"
+        NOT_LOADED = "not_loaded"
+        SETUP_RETRY = "setup_retry"
+
+    class ConfigEntryNotReady(Exception):
+        def __init__(self, *args, translation_domain=None, translation_key=None,
+                     translation_placeholders=None):
+            super().__init__(*args)
+            self.translation_domain = translation_domain
+            self.translation_key = translation_key
+            self.translation_placeholders = translation_placeholders
 
     class _Platform:
         SENSOR = "sensor"
@@ -204,6 +218,8 @@ def _install_ha_import_stubs() -> None:
     const.PERCENTAGE = "%"
     const.EntityCategory = _EntityCategory
     config_entries.ConfigEntry = ConfigEntry
+    config_entries.ConfigEntryState = _ConfigEntryState
+    exceptions.ConfigEntryNotReady = ConfigEntryNotReady
     event.async_track_time_interval = lambda *a, **k: MagicMock()
     storage.Store = _Store
     device_registry.DeviceInfo = dict     # DeviceInfo(**kwargs) -> dict
@@ -224,6 +240,7 @@ def _install_ha_import_stubs() -> None:
     ha.core = core
     ha.const = const
     ha.config_entries = config_entries
+    ha.exceptions = exceptions
     ha.helpers = helpers
     ha.components = components
     helpers.event = event
@@ -241,6 +258,7 @@ def _install_ha_import_stubs() -> None:
             "homeassistant.core": core,
             "homeassistant.const": const,
             "homeassistant.config_entries": config_entries,
+            "homeassistant.exceptions": exceptions,
             "homeassistant.helpers": helpers,
             "homeassistant.helpers.event": event,
             "homeassistant.helpers.storage": storage,
@@ -257,3 +275,29 @@ def _install_ha_import_stubs() -> None:
 
 _install_voluptuous_stub()
 _install_ha_import_stubs()
+
+
+# --- CI-Wächter: im HA-Job darf nichts übersprungen werden -------------------
+# Die HA-abhängigen Testmodule überspringen sich selbst, wenn kein echter Core
+# da ist. Im CI-Job mit HA (JEELINK_REQUIRE_HA=1) wäre ein Skip ein stiller
+# Fehler (genau so liefen die Flow-Tests früher nie) -> Lauf scheitern lassen.
+_SKIPPED: list[str] = []
+
+
+def pytest_collectreport(report):
+    if report.skipped:
+        _SKIPPED.append(report.nodeid)
+
+
+def pytest_runtest_logreport(report):
+    if report.skipped:
+        _SKIPPED.append(report.nodeid)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    if os.environ.get("JEELINK_REQUIRE_HA") and _SKIPPED and exitstatus == 0:
+        print(
+            "\nJEELINK_REQUIRE_HA gesetzt, aber übersprungen: "
+            + ", ".join(sorted(set(_SKIPPED)))
+        )
+        session.exitstatus = 1

@@ -28,8 +28,8 @@ from .const import (
     CONF_OFFLINE_THRESHOLD,
     CONF_SENSORS,
     DEFAULT_OFFLINE_THRESHOLD_MINUTES,
-    DOMAIN,
 )
+from .coordinator import async_get_loaded_coordinator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -233,7 +233,9 @@ class JeeLinkOptionsFlow(OptionsFlow):
 
     def _unknown_id_options(self) -> dict[str, str]:
         """``{str(id): Label}`` der kürzlich gesehenen, noch unbekannten IDs (oder leer)."""
-        coordinator = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
+        coordinator = async_get_loaded_coordinator(
+            self.hass, self.config_entry.entry_id
+        )
         if coordinator is None:
             return {}
         return coordinator.unknown_id_options()

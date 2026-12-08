@@ -23,8 +23,9 @@ from .serial_reader import JeeLinkSerialReader, list_serial_ports
 
 _LOGGER = logging.getLogger(__name__)
 
-# Sentinel im Port-Dropdown für „Pfad manuell eingeben"
-MANUAL_PATH = "__manual__"
+# Sentinel im Port-Dropdown für „Pfad manuell eingeben". Das Label kommt aus
+# strings.json (selector.device.options.manual), damit es übersetzbar ist.
+MANUAL_PATH = "manual"
 
 
 class JeeLinkConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -54,11 +55,23 @@ class JeeLinkConfigFlow(ConfigFlow, domain=DOMAIN):
 
         # Verfügbare Ports im Executor ermitteln (blockierende I/O)
         ports = await self.hass.async_add_executor_job(list_serial_ports)
-        choices = {**ports, MANUAL_PATH: "Pfad manuell eingeben"}
+        options = [
+            selector.SelectOptionDict(value=path, label=label)
+            for path, label in ports.items()
+        ]
+        # Das Frontend ersetzt das Label über translation_key durch den Text aus
+        # strings.json; MANUAL_PATH bleibt nur als Fallback stehen.
+        options.append(selector.SelectOptionDict(value=MANUAL_PATH, label=MANUAL_PATH))
 
         schema = vol.Schema(
             {
-                vol.Required(CONF_DEVICE): vol.In(choices),
+                vol.Required(CONF_DEVICE): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=options,
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                        translation_key="device",
+                    )
+                ),
                 vol.Required(CONF_BAUD, default=DEFAULT_BAUD): cv.positive_int,
             }
         )

@@ -1,0 +1,6 @@
+# Volle Testumgebung mit echtem Home-Assistant-Core (CI-Job "homeassistant").
+# pytest-homeassistant-custom-component pinnt passende Versionen von
+# homeassistant, pytest und pytest-asyncio selbst.
+-r requirements-test.txt
+pytest-homeassistant-custom-component
+pytest-cov
