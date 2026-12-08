@@ -10,10 +10,36 @@ Die Integration arbeitet rein **lokal** (kein Cloud-Zugriff) und **push-basiert*
 
 - 🌡️ Temperatur- und Luftfeuchte-Sensoren je LaCrosse-Sensor
 - 🔋 Binärsensor **„Batterie schwach"** (echte Schwachbatterie-Warnung aus dem HUM-Bit)
-- 🛠️ Diagnose-Binärsensor **„Neue Batterie"** (kurz nach Batteriewechsel gesetzt)
+- 🛠️ Diagnose-Binärsensor **„Neue Batterie"** (kurz nach Batteriewechsel gesetzt, standardmäßig deaktiviert)
 - 📴 **Offline-Erkennung**: Sensoren werden `unavailable`, wenn länger keine Daten kommen (Schwelle einstellbar); ist der Stick getrennt, werden alle Entities sofort `unavailable`
 - 🔁 **Repairs-Dialog zur ID-Neuzuweisung**: LaCrosse-IT+-Sensoren würfeln ihre Sende-ID bei jedem Batteriewechsel neu – die Integration erkennt das und bietet an, die neue ID dem bestehenden Sensor zuzuweisen (Historie und Entities bleiben erhalten)
+- 🆕 **Neue Sensoren erkennen**: Empfangene, noch nicht zugeordnete Sensoren werden unter Reparaturen zum Hinzufügen angeboten
 - ⚙️ Geführtes Setup (Config Flow) und Sensor-Verwaltung (Options Flow), komplett über die UI
+- 🩺 **Diagnose-Download** mit Verbindungsstatus, letzten Messwerten und empfangenen unbekannten IDs
+
+## Unterstützte Geräte
+
+**Empfänger:** ein **JeeLink-USB-Stick** (868 MHz) oder ein kompatibler Selbstbau-Empfänger (z. B. JeeNode oder Arduino mit RFM12B-/RFM69-Funkmodul) mit der **`LaCrosseITPlusReader`**-Firmware. Entscheidend ist, dass der Empfänger über die serielle Schnittstelle Zeilen im Format `OK 9 <ID> …` ausgibt.
+
+**Sensoren:** LaCrosse-IT+-Funksensoren (868 MHz), die die Firmware als `OK 9` meldet, zum Beispiel:
+
+| Sensor | Messwerte |
+|---|---|
+| TX29-IT, TX35-IT, Technoline 30.3143.IT | Temperatur |
+| TX29DTH-IT, TX35DTH-IT, Technoline 30.3144.IT | Temperatur und Luftfeuchte |
+
+TX35-Sensoren senden mit einer anderen Datenrate (9,579 kbit/s) als TX29-Sensoren (17,241 kbit/s). Sie kommen nur an, wenn die Firmware auf diese Datenrate oder auf wechselnden Empfang eingestellt ist. Die Integration schickt keine Befehle an den Stick, die Einstellung muss also in der Firmware passen.
+
+Nicht unterstützt werden Wetterstationen (`OK WS …`: Wind, Regen, Luftdruck) und andere Funkprotokolle, die die Firmware ebenfalls ausgeben kann. Solche Zeilen werden ignoriert.
+
+## Anwendungsfälle
+
+- **Raumklima je Zimmer:** Temperatur und Luftfeuchte in Dashboards, Verlauf und Statistiken, auch mit vorhandenen, günstigen Funkthermometern.
+- **Schimmelvorsorge und Lüften:** bei hoher Luftfeuchte in Bad, Keller oder Schlafzimmer eine Lüftungserinnerung schicken.
+- **Frostwächter:** Garage, Gartenhaus, Gewächshaus oder Wasserleitungen überwachen und bei Frostgefahr warnen.
+- **Kühl- und Gefriergeräte:** einen Sensor in Kühlschrank oder Truhe legen und bei Temperaturanstieg alarmieren.
+- **Außentemperatur für Automationen:** Heizung, Rollläden oder Bewässerung abhängig von der Außentemperatur steuern.
+- **Batteriewartung:** rechtzeitig erfahren, welcher Sensor eine neue Batterie braucht.
 
 ## Voraussetzungen
 
@@ -57,7 +83,7 @@ Port oder Baudrate lassen sich später ändern, ohne die Integration neu einzuri
    - **HACS:** HACS → **JeeLink LaCrosse** → Drei-Punkte-Menü → **Entfernen**, danach Home Assistant neu starten.
    - **Manuell:** den Ordner `config/custom_components/jeelink_lacrosse/` löschen und Home Assistant neu starten.
 
-Einzelne Sensoren entfernt man stattdessen über **Konfigurieren → Sensor entfernen** (siehe unten).
+Einzelne Sensoren entfernt man stattdessen über **Konfigurieren → Sensor entfernen** (siehe unten) oder auf der Geräteseite des Sensors über das Drei-Punkte-Menü → **Löschen**. In beiden Fällen verschwinden Gerät und Entities des Sensors.
 
 ## Sensoren verwalten (Options Flow)
 
@@ -75,12 +101,15 @@ Je konfiguriertem Sensor entstehen vier Entities:
 | Entity | Typ | Bedeutung |
 |---|---|---|
 | Temperatur | `sensor` | °C, `device_class: temperature` |
-| Luftfeuchtigkeit | `sensor` | %, `device_class: humidity` (entfällt bei Sensoren ohne Feuchtefühler) |
-| Batteriestand | `binary_sensor` | `device_class: battery` – *an* = schwach |
-| Neue Batterie | `binary_sensor` | Diagnose – kurz nach Batteriewechsel *an* |
+| Luftfeuchtigkeit | `sensor` | %, `device_class: humidity` (bleibt „Unbekannt“ bei Sensoren ohne Feuchtefühler) |
+| Batterie | `binary_sensor` | `device_class: battery` – *an* = schwach |
+| Neue Batterie | `binary_sensor` | Diagnose – kurz nach Batteriewechsel *an*; **standardmäßig deaktiviert**, bei Bedarf in den Entity-Einstellungen aktivieren |
 
-## Verfügbarkeit & Verbindung
+## Datenaktualisierung & Verfügbarkeit
 
+- **Push statt Abfrage:** Die Firmware gibt jedes empfangene Funkpaket sofort als Zeile aus. Die Integration liest die serielle Schnittstelle dauerhaft mit und aktualisiert die Entities des Sensors direkt beim Empfang. Ein Abfrageintervall gibt es nicht.
+- **Sendetakt:** LaCrosse-IT+-Sensoren senden etwa alle 4 Sekunden. So oft können sich die Werte ändern. Home Assistant schreibt einen neuen Verlaufseintrag nur, wenn sich der Wert tatsächlich ändert.
+- **Hintergrundprüfung alle 5 Minuten:** Offline-Erkennung, Reparatur-Hinweise (Batteriewechsel, neue Sensoren) und das Speichern des Laufzeitzustands (zuletzt gesehen, unbekannte IDs) laufen in diesem Takt.
 - **Sensor still:** Kommen von einem Sensor länger als die Offline-Schwelle keine Daten, werden seine Entities `unavailable`. Geprüft wird alle 5 Minuten; im Log steht einmal „Sensor '…' ist offline“ und beim nächsten Empfang einmal „ist wieder online“.
 - **Stick getrennt:** Bricht die serielle Verbindung ab (Stick abgezogen, USB-Passthrough weg), werden **alle** Entities sofort `unavailable`. Die Integration versucht alle 30 Sekunden, die Verbindung wiederherzustellen, und loggt den Verlust und die Rückkehr jeweils nur einmal.
 - **Stick beim Start nicht erreichbar:** Die Integration zeigt „Wird erneut versucht“ mit dem Grund an, und Home Assistant wiederholt das Setup automatisch.
@@ -90,6 +119,88 @@ Je konfiguriertem Sensor entstehen vier Entities:
 LaCrosse-IT+-Sensoren vergeben ihre Sende-ID bei jedem Batteriewechsel **neu zufällig**. Fällt ein konfigurierter Sensor offline und taucht danach eine neue, unbekannte ID auf, erscheint unter **Einstellungen → Geräte & Dienste → Reparaturen** der Hinweis **„Mögliche Sensor-ID-Änderung"**. Dort kann die neue ID dem bestehenden Sensor zugewiesen werden – Verlauf und Entities bleiben erhalten.
 
 Es werden bevorzugt nur IDs angeboten, die **nach** dem Offline-Gehen eines Sensors neu auftauchten, damit dauerhaft mithörende Fremd-Sensoren in der Nachbarschaft nicht fälschlich vorgeschlagen werden.
+
+## Beispiele
+
+Die Entity-IDs entstehen aus dem Sensornamen und der Sprache von Home Assistant, z. B. `sensor.badezimmer_temperatur` oder `binary_sensor.badezimmer_batterie`. In den Beispielen bitte die eigenen IDs einsetzen.
+
+**Benachrichtigung bei schwacher Batterie:**
+
+```yaml
+automation:
+  - alias: "LaCrosse: Batterie schwach"
+    triggers:
+      - trigger: state
+        entity_id:
+          - binary_sensor.badezimmer_batterie
+          - binary_sensor.keller_batterie
+        to: "on"
+        for: "00:10:00"
+    actions:
+      - action: notify.notify
+        data:
+          message: "Batterie schwach: {{ state_attr(trigger.entity_id, 'friendly_name') }}"
+```
+
+**Frostwarnung:**
+
+```yaml
+automation:
+  - alias: "Frostwarnung Garage"
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.garage_temperatur
+        below: 3
+        for: "00:15:00"
+    actions:
+      - action: notify.notify
+        data:
+          message: "Garage nur noch {{ states('sensor.garage_temperatur') }} °C"
+```
+
+**Lüftungserinnerung bei hoher Luftfeuchte:**
+
+```yaml
+automation:
+  - alias: "Bad lüften"
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.badezimmer_luftfeuchtigkeit
+        above: 65
+        for: "00:20:00"
+    actions:
+      - action: notify.notify
+        data:
+          message: "Luftfeuchte im Bad {{ states('sensor.badezimmer_luftfeuchtigkeit') }} % – bitte lüften."
+```
+
+**Sensor meldet sich nicht mehr** (z. B. Batterie leer oder neue ID nach Batteriewechsel):
+
+```yaml
+automation:
+  - alias: "LaCrosse-Sensor offline"
+    triggers:
+      - trigger: state
+        entity_id: sensor.keller_temperatur
+        to: unavailable
+    actions:
+      - action: notify.notify
+        data:
+          message: "Der Kellersensor sendet nichts mehr."
+```
+
+`unavailable` tritt auch auf, wenn der Stick getrennt ist. Dann sind allerdings alle Sensoren gleichzeitig betroffen.
+
+## Bekannte Einschränkungen
+
+- **Neue ID nach jedem Batteriewechsel:** Die Sensoren würfeln ihre Sende-ID neu. Die Integration erkennt den Wechsel, die Zuordnung zum bisherigen Sensor muss aber unter Reparaturen bestätigt werden.
+- **Keine automatische Übernahme unbekannter Sensoren:** Oft hören Sensoren aus der Nachbarschaft mit. Neue IDs werden daher nur vorgeschlagen und erst angelegt, wenn man ihnen einen Namen gibt.
+- **ID-Kollisionen:** Es gibt nur wenige mögliche IDs. Sendet ein fremder Sensor mit derselben ID, mischen sich die Werte. Abhilfe: beim eigenen Sensor die Batterie kurz herausnehmen, damit er eine neue ID wählt, und diese zuweisen.
+- **Nur Empfang:** Die Integration konfiguriert den Stick nicht (Datenrate, Empfangsmodus) und sendet nichts.
+- **Batterie nur als Warnung:** Die Sensoren melden nur „schwach“, keinen Ladestand in Prozent.
+- **Ungefilterte Messwerte:** Werte außerhalb von −40 bis 60 °C werden verworfen. Darüber hinaus wird nicht geglättet, ein gestörtes Funkpaket kann als Ausreißer im Verlauf erscheinen.
+- **Verzögerte Offline-Erkennung:** Da alle 5 Minuten geprüft wird, wird ein stiller Sensor spätestens 5 Minuten nach Ablauf der Offline-Schwelle `unavailable`.
+- **Ein Stick je Eintrag:** Mehrere Sticks lassen sich als getrennte Einträge einrichten. Jeder verwaltet seine eigenen Sensoren.
 
 ## Protokoll
 
@@ -115,16 +226,22 @@ OK 9 <ID> <STATUS> <T_H> <T_L> <HUM>
       custom_components.jeelink_lacrosse: debug
   ```
 - **Sensor wird zu schnell/zu langsam `unavailable`:** Die Offline-Schwelle unter **Konfigurieren → Einstellungen** anpassen (siehe [Sensoren verwalten](#sensoren-verwalten-options-flow)).
+- **Diagnose für einen Fehlerbericht:** Beim Eintrag (oder auf der Geräteseite eines Sensors) im Drei-Punkte-Menü **Diagnose herunterladen** wählen und die Datei an das [Issue](https://github.com/EvilKnievel89/jeelink-lacrosse-ha/issues) anhängen. Sie enthält Gerätepfad, konfigurierte Sensoren mit letzten Messwerten und Empfangszeiten sowie die empfangenen unbekannten IDs, aber keine Zugangsdaten.
 - **Alle Sensoren gleichzeitig `unavailable`:** Meist ist die Verbindung zum Stick weg. Im Log nach „JeeLink auf … nicht erreichbar“ suchen; ändert sich der Pfad nach dem Umstecken, über **Neu konfigurieren** den stabilen `/dev/serial/by-id/…`-Pfad eintragen.
 
 ## Entwicklung
 
 ```bash
+# Schnell, ohne Home Assistant (schlanke Import-Stubs aus conftest.py)
 pip install -r requirements-test.txt
 pytest -q
+
+# Vollständig gegen echten HA-Core (Linux/WSL, Python 3.14)
+pip install -r requirements-test-ha.txt
+JEELINK_REQUIRE_HA=1 pytest -q --cov=custom_components.jeelink_lacrosse
 ```
 
-Die Tests laufen ohne Home-Assistant-Installation gegen schlanke Import-Stubs (siehe `conftest.py`). Die Config-/Options-Flow-Tests benötigen einen echten HA-Core (`pytest-homeassistant-custom-component`) und werden andernfalls übersprungen.
+Ohne HA-Core werden die Setup-, Flow- und Registry-Tests übersprungen. Mit `JEELINK_REQUIRE_HA=1` schlägt der Lauf fehl, sobald etwas übersprungen wird. Die CI führt beide Varianten aus.
 
 ## Lizenz
 

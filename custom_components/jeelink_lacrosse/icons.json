@@ -1,0 +1,12 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "new_battery": {
+        "default": "mdi:battery",
+        "state": {
+          "on": "mdi:battery-plus"
+        }
+      }
+    }
+  }
+}

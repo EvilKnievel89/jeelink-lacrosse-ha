@@ -58,6 +58,9 @@ class JeeLinkNewBatterySensor(JeeLinkEntity, BinarySensorEntity):
     """Frisch eingelegte Batterie (Diagnose) – kurz nach Batteriewechsel gesetzt."""
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
+    # Nur für die Fehlersuche nach einem Batteriewechsel interessant; die
+    # ID-Neuzuweisung läuft über Repairs. Bei Bedarf in der UI aktivieren.
+    _attr_entity_registry_enabled_default = False
     _attr_translation_key = "new_battery"
 
     def __init__(

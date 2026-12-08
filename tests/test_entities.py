@@ -86,6 +86,7 @@ def test_new_battery_diagnostic_sensor():
     coord = FakeCoordinator()
     ent = JeeLinkNewBatterySensor(coord, _entry(), "bad")
     assert ent.entity_category == "diagnostic"
+    assert ent.entity_registry_enabled_default is False   # standardmäßig aus
     coord.sensors["bad"].new_battery = True
     assert ent.is_on is True
 

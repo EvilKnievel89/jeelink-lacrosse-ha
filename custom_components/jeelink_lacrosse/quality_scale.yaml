@@ -51,7 +51,7 @@ rules:
 
   # Gold
   devices: done
-  diagnostics: todo
+  diagnostics: done
   discovery:
     status: exempt
     comment: >-
@@ -61,31 +61,30 @@ rules:
   discovery-update-info:
     status: exempt
     comment: Keine Discovery (siehe discovery).
-  docs-data-update: todo
-  docs-examples: todo
-  docs-known-limitations: todo
-  docs-supported-devices: todo
+  docs-data-update: done
+  docs-examples: done
+  docs-known-limitations: done
+  docs-supported-devices: done
   docs-supported-functions: done
   docs-troubleshooting: done
-  docs-use-cases: todo
+  docs-use-cases: done
   dynamic-devices:
-    status: todo
-    comment: Neue Sensoren werden erst nach einem Reload des Eintrags angelegt.
+    status: exempt
+    comment: >-
+      Geräte entstehen nur durch Benutzerkonfiguration (Name nötig). Empfangene
+      unbekannte IDs werden bewusst nicht automatisch angelegt, weil oft
+      Fremdsensoren aus der Nachbarschaft mithören; sie werden stattdessen über
+      das Repair "Neuer Sensor erkannt" angeboten. Das Anlegen lädt den Eintrag
+      neu, das Gerät erscheint sofort.
   entity-category: done
   entity-device-class: done
-  entity-disabled-by-default:
-    status: todo
-    comment: Kandidat ist der Diagnose-Sensor "Neue Batterie".
+  entity-disabled-by-default: done
   entity-translations: done
   exception-translations: done
-  icon-translations: todo
+  icon-translations: done
   reconfiguration-flow: done
   repair-issues: done
-  stale-devices:
-    status: todo
-    comment: >-
-      Entfernte Sensoren hinterlassen Gerät und Entities in der Registry;
-      async_remove_config_entry_device fehlt.
+  stale-devices: done
 
   # Platinum
   async-dependency: done

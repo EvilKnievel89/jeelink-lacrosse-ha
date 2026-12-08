@@ -12,6 +12,12 @@ from .const import DOMAIN
 from .coordinator import JeeLinkCoordinator
 
 
+def device_identifier(entry_id: str, slug: str) -> tuple[str, str]:
+    """Geräte-Identifier eines Sensors: Temperatur, Feuchte und Batterie eines
+    Sensors bilden EIN Gerät. Auch für das Aufräumen verwaister Geräte."""
+    return (DOMAIN, f"{entry_id}_{slug}")
+
+
 class JeeLinkEntity:
     """Mixin: Geräte-Info, Verfügbarkeit und Listener-An-/Abmeldung."""
 
@@ -23,9 +29,8 @@ class JeeLinkEntity:
         self._coordinator = coordinator
         self._slug = slug
         state = coordinator.sensors[slug]
-        # Temperatur, Feuchte und Batterie eines Sensors bilden EIN Gerät.
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, f"{entry.entry_id}_{slug}")},
+            identifiers={device_identifier(entry.entry_id, slug)},
             name=state.friendly_name,
             manufacturer="LaCrosse",
             model="IT+",

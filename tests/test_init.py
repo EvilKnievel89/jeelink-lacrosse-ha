@@ -75,8 +75,8 @@ async def test_setup_and_unload(hass, mock_reader):
     assert entry.state is ConfigEntryState.LOADED
     assert isinstance(entry.runtime_data, JeeLinkCoordinator)
     mock_reader.return_value.async_start.assert_awaited_once()
-    # Temperatur, Feuchte, Batterie schwach, Neue Batterie
-    assert len(hass.states.async_entity_ids()) == 4
+    # Temperatur, Feuchte, Batterie schwach ("Neue Batterie" ist deaktiviert)
+    assert len(hass.states.async_entity_ids()) == 3
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
@@ -130,7 +130,7 @@ async def test_options_change_reloads_entry(hass, mock_reader):
     assert entry.state is ConfigEntryState.LOADED
     assert entry.runtime_data is not first          # frischer Coordinator
     assert set(entry.runtime_data.sensors) == {"bad", "kueche"}
-    assert len(hass.states.async_entity_ids()) == 8
+    assert len(hass.states.async_entity_ids()) == 6
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
@@ -151,3 +151,124 @@ async def test_remove_entry_deletes_store(hass, hass_storage, mock_reader):
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
     assert key not in hass_storage
+
+
+def _sensor_device(hass, entry, slug):
+    from homeassistant.helpers import device_registry as dr
+
+    return dr.async_get(hass).async_get_device_by_identifier(
+        (DOMAIN, f"{entry.entry_id}_{slug}"), entry.entry_id
+    )
+
+
+async def test_new_battery_entity_disabled_by_default(hass, mock_reader):
+    """entity-disabled-by-default: der Diagnose-Sensor ist registriert, aber aus."""
+    from homeassistant.helpers import entity_registry as er
+
+    entry = _entry(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    registry = er.async_get(hass)
+    entity_id = registry.async_get_entity_id(
+        "binary_sensor", DOMAIN, f"{entry.entry_id}_bad_new_battery"
+    )
+    assert entity_id is not None
+    assert registry.async_get(entity_id).disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    assert hass.states.get(entity_id) is None
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_removed_sensor_leaves_no_device(hass, mock_reader):
+    """stale-devices: "Sensor entfernen" (Options) entfernt Gerät und Entities."""
+    from homeassistant.helpers import entity_registry as er
+
+    entry = _entry(hass)
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            CONF_SENSORS: {
+                **entry.options[CONF_SENSORS],
+                "keller": {CONF_LACROSSE_ID: 23, "friendly_name": "Keller"},
+            }
+        },
+    )
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert _sensor_device(hass, entry, "keller") is not None
+
+    hass.config_entries.async_update_entry(
+        entry, options={CONF_SENSORS: {"bad": entry.options[CONF_SENSORS]["bad"]}}
+    )
+    await hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.LOADED
+    assert _sensor_device(hass, entry, "keller") is None
+    assert _sensor_device(hass, entry, "bad") is not None
+    remaining = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+    assert remaining and all("_keller_" not in e.unique_id for e in remaining)
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_orphaned_device_is_removed_on_setup(hass, mock_reader):
+    """Ein Gerät ohne passenden Sensor (z. B. aus einer alten Version) wird beim
+    Setup aufgeräumt."""
+    from homeassistant.helpers import device_registry as dr
+
+    entry = _entry(hass)
+    dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={(DOMAIN, f"{entry.entry_id}_alt")},
+        name="Alt",
+    )
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert _sensor_device(hass, entry, "alt") is None
+    assert _sensor_device(hass, entry, "bad") is not None
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_delete_device_removes_sensor_from_options(hass, mock_reader):
+    """„Gerät löschen“ auf der Geräteseite entfernt den Sensor aus den Optionen."""
+    from custom_components.jeelink_lacrosse import async_remove_config_entry_device
+
+    entry = _entry(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    device = _sensor_device(hass, entry, "bad")
+
+    assert await async_remove_config_entry_device(hass, entry, device)
+    await hass.async_block_till_done()
+
+    assert entry.options[CONF_SENSORS] == {}
+    assert entry.state is ConfigEntryState.LOADED
+    assert _sensor_device(hass, entry, "bad") is None
+    assert not hass.states.async_entity_ids()
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_delete_orphaned_device_is_allowed(hass, mock_reader):
+    """Ein nicht konfiguriertes Gerät darf gelöscht werden, Optionen bleiben."""
+    from homeassistant.helpers import device_registry as dr
+
+    from custom_components.jeelink_lacrosse import async_remove_config_entry_device
+
+    entry = _entry(hass)
+    options_before = dict(entry.options)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={(DOMAIN, f"{entry.entry_id}_alt")},
+    )
+
+    assert await async_remove_config_entry_device(hass, entry, device)
+    assert dict(entry.options) == options_before
