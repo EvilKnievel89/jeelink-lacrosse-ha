@@ -10,12 +10,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-try:
-    # Neuere HA-Versionen nutzen probatio (API-kompatibler voluptuous-Nachfolger)
-    # und typisieren data_schema darauf; ältere bringen nur voluptuous mit.
-    import probatio as vol
-except ImportError:  # pragma: no cover - nur ältere HA-Versionen
-    import voluptuous as vol  # type: ignore[no-redef]
+import probatio as vol  # Schema-Bibliothek von HA (voluptuous-kompatibel)
 
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.core import callback

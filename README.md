@@ -43,7 +43,7 @@ Nicht unterstützt werden Wetterstationen (`OK WS …`: Wind, Regen, Luftdruck) 
 
 ## Voraussetzungen
 
-- **Home Assistant 2024.11 oder neuer**
+- **Home Assistant 2026.10 oder neuer** (ältere Versionen: v0.2.7 der Integration)
 - Ein **JeeLink** (oder kompatibler RFM-Transceiver) mit aufgespielter **`LaCrosseITPlusReader`**-Firmware, die Zeilen im Format `OK 9 <ID> …` ausgibt
 - Der Stick muss als serielles Gerät verfügbar sein (z. B. `/dev/ttyUSB0` bzw. stabil unter `/dev/serial/by-id/…`)
 

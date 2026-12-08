@@ -8,7 +8,7 @@ Geprüft werden:
 - die Verdrahtung Coordinator -> Repairs inkl. "etabliert"-Filter (kein Issue für
   einmalige Einschalt-/Rauschpakete).
 
-Die HA-/voluptuous-Bausteine kommen aus den conftest-Stubs (bzw. echtem HA).
+Die HA-/probatio-Bausteine kommen aus den conftest-Stubs (bzw. echtem HA).
 """
 import time
 from types import SimpleNamespace

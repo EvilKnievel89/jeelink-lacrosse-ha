@@ -1,6 +1,6 @@
 """Config-Flow-Tests.
 
-Diese Tests brauchen den echten Home-Assistant-Core (Flow-Manager, voluptuous,
+Diese Tests brauchen den echten Home-Assistant-Core (Flow-Manager, probatio,
 config_validation) und das pytest-Plugin `pytest-homeassistant-custom-component`
 (stellt die `hass`-Fixture bereit). In der hiesigen, HA-losen Umgebung werden sie
 sauber übersprungen; in einem echten HA-Dev-Setup laufen sie.

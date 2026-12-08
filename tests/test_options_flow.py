@@ -1,7 +1,7 @@
 """Options-Flow-Tests (Sensoren hinzufügen/bearbeiten/entfernen).
 
 Wie die Config-Flow-Tests brauchen sie den echten HA-Core (Flow-Manager,
-voluptuous, config_validation) und `pytest-homeassistant-custom-component`
+probatio, config_validation) und `pytest-homeassistant-custom-component`
 (hass-Fixture, MockConfigEntry). In der HA-losen Umgebung werden sie übersprungen;
 die reine Transformationslogik ist separat in tests/test_sensor_config.py geprüft.
 """

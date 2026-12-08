@@ -18,20 +18,21 @@ from unittest.mock import MagicMock
 sys.path.insert(0, os.path.dirname(__file__))
 
 
-def _install_voluptuous_stub() -> None:
-    """Minimaler voluptuous-Ersatz (nur, wenn nicht echt installiert).
+def _install_probatio_stub() -> None:
+    """Minimaler probatio-Ersatz (nur, wenn nicht echt installiert).
 
+    probatio ist die (voluptuous-kompatible) Schema-Bibliothek von HA.
     repairs.py/config_flow.py bauen Schemata mit Schema/Required/In. Hier reicht
     ein Stub, der die Schema-Struktur durchreichbar/inspizierbar macht – Tests
-    prüfen Verhalten, keine echte voluptuous-Validierung.
+    prüfen Verhalten, keine echte Validierung.
     """
     try:
-        import voluptuous  # noqa: F401
+        import probatio  # noqa: F401
         return
     except ImportError:
         pass
 
-    vol = types.ModuleType("voluptuous")
+    vol = types.ModuleType("probatio")
 
     class _Marker:
         def __init__(self, schema, default=None, **kwargs):
@@ -65,7 +66,7 @@ def _install_voluptuous_stub() -> None:
     vol.Required = type("Required", (_Marker,), {})
     vol.Optional = type("Optional", (_Marker,), {})
     vol.In = _In
-    sys.modules["voluptuous"] = vol
+    sys.modules["probatio"] = vol
 
 
 def _install_ha_import_stubs() -> None:
@@ -91,6 +92,9 @@ def _install_ha_import_stubs() -> None:
     components = types.ModuleType("homeassistant.components")
     sensor = types.ModuleType("homeassistant.components.sensor")
     binary_sensor = types.ModuleType("homeassistant.components.binary_sensor")
+    binary_sensor_const = types.ModuleType(
+        "homeassistant.components.binary_sensor.const"
+    )
     repairs = types.ModuleType("homeassistant.components.repairs")
 
     class HomeAssistant:  # nur als Typname (PEP 563: Annotations bleiben Strings)
@@ -236,7 +240,7 @@ def _install_ha_import_stubs() -> None:
     sensor.SensorDeviceClass = _SensorDeviceClass
     sensor.SensorStateClass = _SensorStateClass
     binary_sensor.BinarySensorEntity = type("BinarySensorEntity", (_EntityBase,), {})
-    binary_sensor.BinarySensorDeviceClass = _BinarySensorDeviceClass
+    binary_sensor_const.BinarySensorDeviceClass = _BinarySensorDeviceClass
     repairs.RepairsFlow = _RepairsFlow
 
     ha.core = core
@@ -253,6 +257,7 @@ def _install_ha_import_stubs() -> None:
     helpers.selector = selector
     components.sensor = sensor
     components.binary_sensor = binary_sensor
+    binary_sensor.const = binary_sensor_const
     components.repairs = repairs
 
     sys.modules.update(
@@ -272,12 +277,13 @@ def _install_ha_import_stubs() -> None:
             "homeassistant.components": components,
             "homeassistant.components.sensor": sensor,
             "homeassistant.components.binary_sensor": binary_sensor,
+            "homeassistant.components.binary_sensor.const": binary_sensor_const,
             "homeassistant.components.repairs": repairs,
         }
     )
 
 
-_install_voluptuous_stub()
+_install_probatio_stub()
 _install_ha_import_stubs()
 
 
